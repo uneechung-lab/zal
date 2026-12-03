@@ -553,6 +553,8 @@ export default function App() {
   const [deleteId, setDeleteId] = useState(null);
   const [user, setUser] = useState(null);
   const fileRef = useRef();
+  const processAbortRef = useRef(null);
+  const [checkingMsg, setCheckingMsg] = useState("AI가 영수증 정보를\n꼼꼼하게 분석하고 있습니다.");
 
   const [annualLeaves, setAnnualLeaves] = useState({});
 
@@ -621,9 +623,17 @@ export default function App() {
       return;
     }
     
+    setCheckingMsg("비밀번호를\n변경하고 있습니다...");
     setModal("checking");
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setModal(null);
+    let error = null;
+    try {
+      const res = await supabase.auth.updateUser({ password: newPassword });
+      error = res.error;
+    } catch (err) {
+      error = err;
+    } finally {
+      setModal(null);
+    }
 
     if (error) {
       alert(`비밀번호 재설정 실패: ${error.message}`);
@@ -773,31 +783,142 @@ export default function App() {
     } catch (e) { console.error(e); }
   };
 
-  const uploadToStorage = async (file) => {
-    const ext = file.name.split('.').pop();
+  const fetchWithTimeout = async (url, options = {}, timeoutMs = 25000, externalSignal = null) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error("TIMEOUT")), timeoutMs);
+    const onExternalAbort = () => controller.abort(new Error("CANCELLED"));
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        clearTimeout(timer);
+        throw new Error("CANCELLED");
+      }
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (e) {
+      if (externalSignal?.aborted || e?.message === "CANCELLED") throw new Error("CANCELLED");
+      if (e?.name === "AbortError" || e?.message === "TIMEOUT") throw new Error("TIMEOUT");
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  };
+
+  const getAccessTokenSafely = async () => {
+    try {
+      const result = await Promise.race([
+        supabase.auth.getSession(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("SESSION_TIMEOUT")), 3000))
+      ]);
+      return result?.data?.session?.access_token || SUPABASE_KEY;
+    } catch (e) {
+      console.warn("getSession 지연/오류, 기본 키 사용:", e);
+      return SUPABASE_KEY;
+    }
+  };
+
+  const readFileAsDataURL = (file, timeoutMs = 10000) => new Promise((res, rej) => {
+    const rd = new FileReader();
+    const timer = setTimeout(() => {
+      try { rd.abort(); } catch {}
+      rej(new Error("TIMEOUT"));
+    }, timeoutMs);
+    rd.onload = () => { clearTimeout(timer); res(rd.result); };
+    rd.onerror = () => { clearTimeout(timer); rej(new Error("FILE_READ_ERROR")); };
+    rd.onabort = () => { clearTimeout(timer); rej(new Error("FILE_READ_ABORTED")); };
+    rd.readAsDataURL(file);
+  });
+
+  const compressImage = async (file) => {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => {
+        const el = new Image();
+        const timer = setTimeout(() => rej(new Error("IMG_LOAD_TIMEOUT")), 10000);
+        el.onload = () => { clearTimeout(timer); res(el); };
+        el.onerror = () => { clearTimeout(timer); rej(new Error("IMG_LOAD_ERROR")); };
+        el.src = objectUrl;
+      });
+
+      const maxW = 1600;
+      const maxH = 2400;
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
+      const scale = Math.min(1, maxW / width, maxH / height);
+      width = Math.max(1, Math.round(width * scale));
+      height = Math.max(1, Math.round(height * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("NO_CANVAS_CTX");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const mimeType = "image/jpeg";
+      const quality = 0.85;
+      const dataUrl = canvas.toDataURL(mimeType, quality);
+      const blob = await new Promise(res => canvas.toBlob(b => res(b), mimeType, quality));
+      return {
+        blob: blob || file,
+        dataUrl,
+        base64: dataUrl.split(",")[1],
+        mimeType: blob ? mimeType : (file.type || "image/jpeg")
+      };
+    } catch (e) {
+      console.warn("이미지 압축 건너뜀(원본 사용):", e);
+      const dataUrl = await readFileAsDataURL(file);
+      return {
+        blob: file,
+        dataUrl,
+        base64: dataUrl.split(",")[1],
+        mimeType: file.type || "image/jpeg"
+      };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
+  const cancelProcessing = () => {
+    if (processAbortRef.current) {
+      processAbortRef.current.abort();
+      processAbortRef.current = null;
+    }
+    setIsSubmitting(false);
+    setModal(null);
+  };
+
+  const uploadToStorage = async (fileOrBlob, originalName = "receipt.jpg", signal = null) => {
+    const ext = fileOrBlob.type === "image/jpeg"
+      ? "jpg"
+      : (originalName.split('.').pop()?.toLowerCase() || "jpg");
     const fileName = `${Date.now()}_${Math.floor(Math.random() * 1000)}.${ext}`;
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token || SUPABASE_KEY;
+      const token = await getAccessTokenSafely();
+      if (signal?.aborted) return null;
 
-      const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/receipts/${fileName}`, {
+      const resp = await fetchWithTimeout(`${SUPABASE_URL}/storage/v1/object/receipts/${fileName}`, {
         method: "POST",
         headers: { 
           "apikey": SUPABASE_KEY, 
           "Authorization": `Bearer ${token}`, 
-          "Content-Type": file.type 
+          "Content-Type": fileOrBlob.type || "image/jpeg" 
         },
-        body: file
-      });
+        body: fileOrBlob
+      }, 15000, signal);
       
-      if(!resp.ok) {
-        const errorData = await resp.json();
-        console.error("Storage 업로드 실패 상세:", errorData);
+      if (!resp.ok) {
+        const errorText = await resp.text().catch(() => "");
+        console.error("Storage 업로드 실패 상세:", resp.status, errorText);
         throw new Error("업로드 실패");
       }
       return `${SUPABASE_URL}/storage/v1/object/public/receipts/${fileName}`;
     } catch (e) { 
-      console.error("Storage Error:", e);
+      if (e?.message !== "CANCELLED") console.error("Storage Error:", e);
       return null; 
     }
   };
@@ -811,6 +932,7 @@ export default function App() {
     if (isSubmitting) return;
 
     if (!user || !user.full_name || user.full_name.trim() === "" || user.full_name === "익명") {
+      setModal(null);
       alert("로그인 사용자 정보를 불러올 수 없습니다.\n페이지를 새로고침하거나 다시 로그인해 주세요.");
       return;
     }
@@ -821,13 +943,17 @@ export default function App() {
       // 중복 교체 건이 있으면 먼저 확실히 삭제
       if (duplicateId) {
         try {
-          const { error } = await supabase
-            .from('settlements')
-            .delete()
-            .eq('id', duplicateId);
+          const { error } = await Promise.race([
+            supabase
+              .from('settlements')
+              .delete()
+              .eq('id', duplicateId),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("DELETE_TIMEOUT")), 10000))
+          ]);
           
           if (error) {
             console.error("Duplicate Delete Error:", error);
+            setModal(null);
             alert("이전 영수증 삭제 중 오류가 발생했습니다.");
             setIsSubmitting(false);
             return; // 삭제 실패 시 중단
@@ -835,6 +961,8 @@ export default function App() {
           setDuplicateId(null);
         } catch (e) {
           console.error("Duplicate Delete Error:", e);
+          setModal(null);
+          alert("이전 영수증 삭제 중 시간이 초과되었거나 오류가 발생했습니다.");
           setIsSubmitting(false);
           return;
         }
@@ -853,11 +981,16 @@ export default function App() {
         user_name: user.full_name
       };
 
-      await fetch(`${SUPABASE_URL}/rest/v1/settlements`, {
+      const saveResp = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/settlements`, {
         method: "POST",
         headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-      });
+      }, 15000);
+      if (!saveResp.ok) {
+        const errTxt = await saveResp.text().catch(() => "");
+        console.error("Settlement save error:", saveResp.status, errTxt);
+        throw new Error(`SAVE_FAILED_${saveResp.status}`);
+      }
       
       if (data.date) {
         // Try to handle dot-notation dates like "26.04.07" or "2026.04.07" to "2026-04-07"
@@ -891,8 +1024,9 @@ export default function App() {
 
       setModal(isEx ? "done_ex" : "done_normal");
     } catch (e) { 
-      alert("연동 실패"); 
+      console.error("Submit error:", e);
       setModal(null);
+      alert(e?.message === "TIMEOUT" ? "저장 요청 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요." : "연동 실패"); 
     } finally {
       setIsSubmitting(false);
     }
@@ -900,54 +1034,59 @@ export default function App() {
 
   const processFile = async (f) => {
     if (!f) return;
-    setModal("checking");
-    
-    // 업로드 확인 및 fallback (Staleness 방지)
-    let finalImgUrl = await uploadToStorage(f);
-    if (!finalImgUrl) {
-      finalImgUrl = await new Promise(res => {
-        const r = new FileReader();
-        r.onload = ev => res(ev.target.result);
-        r.readAsDataURL(f);
-      });
+
+    if (processAbortRef.current) {
+      processAbortRef.current.abort();
     }
-    setPreview(finalImgUrl);
+    const controller = new AbortController();
+    processAbortRef.current = controller;
+    const { signal } = controller;
+
+    setCheckingMsg("영수증 이미지를\n최적화하고 있습니다...");
+    setModal("checking");
 
     try {
-      const b64 = await new Promise((res, rej) => {
-        const rd = new FileReader();
-        rd.onload = () => res(rd.result.split(",")[1]);
-        rd.onerror = rej;
-        rd.readAsDataURL(f);
-      });
-      
       const apiKey = import.meta.env.VITE_GEMINI_API_KEY?.trim();
       if (!apiKey) {
-        alert("API 키가 설정되지 않았습니다. Vercel 대시보드의 환경 변수를 확인해주세요.");
         setModal(null);
+        alert("API 키가 설정되지 않았습니다. Vercel 대시보드의 환경 변수를 확인해주세요.");
         return;
       }
+
+      const compressed = await compressImage(f);
+      if (signal.aborted) return;
+
+      setPreview(compressed.dataUrl);
+      setCheckingMsg("AI가 영수증 정보를\n꼼꼼하게 분석하고 있습니다.");
+
+      // 스토리지 업로드와 AI 분석을 병렬로 실행 (모바일 대기시간 최소화)
+      const storagePromise = uploadToStorage(compressed.blob, f.name, signal);
 
       const payload = {
         contents: [{
           parts: [
             { text: "이 이미지는 결제 영수증 또는 승인 내역 스크린샷입니다. 이미지에서 글씨를 인식하여 다음 정보를 추출하고 반드시 JSON 형태로 반환하세요:\n1. storeName: 결제 가맹점, 음식점이나 가게의 정확한 상호명\n2. date: 결제 날짜 (반드시 YYYY-MM-DD 형식으로 변환)\n3. time: 결제 시간 (HH:MM 형식으로 변환)\n4. amount: 최종 승인 금액 숫자 (단위나 콤마 제외, 숫자만 입력)\n5. category: 가맹점 업종 정보. 가급적 [한식, 일식, 중식, 양식, 분식, 카페, 패스트푸드, 일반음식점, 편의점, 베이커리] 중 하나로 대분류하여 기입해 주세요. 절대로 구체적인 메뉴 이름이나 음식 이름(예: 돈까스, 피자, 커피, 삼겹살, 제육볶음 등)을 업종명으로 사용하지 마세요. 예를 들어, 돈까스 전문점은 '일식' 또는 '양식' 또는 '일반음식점'으로, 피자나 파스타 전문점은 '양식'으로, 국밥집은 '한식'으로 기입해야 합니다. 정말 알 수 없는 경우에만 빈 문자열(\"\")을 반환하세요.\n\n다른 형태 없이 오직 { \"storeName\": \"\", \"date\": \"\", \"time\": \"\", \"amount\": \"\", \"category\": \"\" } 형태의 순수 JSON만 반환하세요." },
-            { inlineData: { mimeType: f.type || "image/jpeg", data: b64 } }
+            { inlineData: { mimeType: compressed.mimeType, data: compressed.base64 } }
           ]
-        }]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          thinkingConfig: { thinkingBudget: 0 }
+        }
       };
 
       let resp;
       let retries = 3;
       while (retries > 0) {
-        resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+        resp = await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
-        });
+        }, 25000, signal);
         if (resp.status !== 503) break;
         retries--;
-        if (retries > 0) await new Promise(res => setTimeout(res, 800)); 
+        if (retries > 0) await new Promise(res => setTimeout(res, 800));
+        if (signal.aborted) return;
       }
       
       if (resp.status === 429) {
@@ -959,13 +1098,27 @@ export default function App() {
         setModal("server_busy");
         return;
       }
+
+      if (resp.status === 401 || resp.status === 403) {
+        const errBody = await resp.text().catch(() => "");
+        console.error("Gemini API Key Error:", resp.status, errBody);
+        setModal("api_key_error");
+        return;
+      }
       
       if (!resp.ok) throw new Error(`API Error: ${resp.status}`);
       const data = await resp.json();
+      if (signal.aborted) return;
+
       const txt = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
       const cleaned = txt.replace(/```json|```/g, "").trim();
       let parsed = JSON.parse(cleaned);
       console.log("AI 인식 결과:", parsed);
+
+      const uploadedUrl = await storagePromise;
+      if (signal.aborted) return;
+      const finalImgUrl = uploadedUrl || compressed.dataUrl;
+      setPreview(finalImgUrl);
       
       let rawDate = parsed.date || parsed.usageDate || "";
       if (/^\d{2}\.\d{2}\.\d{2}/.test(rawDate)) rawDate = "20" + rawDate;
@@ -980,7 +1133,7 @@ export default function App() {
         image_url: finalImgUrl
       };
 
-      // Validation: Strict current month check + up to 10th of next month
+      // Validation: Strict current month check + up to 5th of next month
       const now = new Date();
       const curYear = now.getFullYear();
       const curMonth = now.getMonth() + 1;
@@ -1020,6 +1173,7 @@ export default function App() {
 
       if (currentIssues.length === 0) {
         // 적합한 영수증이면 즉시 제출
+        setCheckingMsg("정산 내역을\n저장하고 있습니다...");
         await submit(false, result);
       } else {
         // 문제가 있으면 결과 화면에서 확인 유도
@@ -1027,18 +1181,28 @@ export default function App() {
         setStep("result");
       }
     } catch (e) { 
-      console.error(e);
-      alert("영수증 이미지 분석에 실패했습니다. 텍스트가 잘 보이는지 확인 후 다시 시도해주세요."); 
+      if (e?.message === "CANCELLED" || signal.aborted) return;
+      console.error("processFile error:", e);
+      if (e?.message === "TIMEOUT") {
+        setModal("timeout_error");
+        return;
+      }
       setModal(null);
+      alert("영수증 이미지 분석에 실패했습니다. 텍스트가 잘 보이는지 확인 후 다시 시도해주세요."); 
+    } finally {
+      if (processAbortRef.current === controller) {
+        processAbortRef.current = null;
+      }
     }
   };
 
   const handleFile = async e => {
-    const f = e.target.files[0]; if (!f) return;
+    const f = e.target.files?.[0];
+    if (e.target) e.target.value = "";
+    if (!f) return;
 
     if (!user || !user.full_name || user.full_name.trim() === "" || user.full_name === "익명") {
       alert("로그인 사용자 정보를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.");
-      if (e.target) e.target.value = "";
       return;
     }
 
@@ -1059,13 +1223,14 @@ export default function App() {
       } else {
         // 중복 외에 다른 문제가 없으면 바로 등록 프로세스 진행
         // submit 함수 내부에서 duplicateId가 있으면 삭제 처리를 수행하므로 여기서 중복 삭제하지 않음
+        setCheckingMsg("정산 내역을\n교체하고 있습니다...");
         setModal("checking");
         await submit(false, ocr);
       }
     } catch (e) {
       console.error(e);
-      alert("교체 처리 중 오류가 발생했습니다.");
       setModal(null);
+      alert("교체 처리 중 오류가 발생했습니다.");
     }
   };
 
@@ -2436,7 +2601,30 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
           <>
             <div style={{ fontSize: 56, marginBottom: 24 }}>🤖</div>
             <h3 style={{ fontSize: 20, fontWeight: 800, color: "#111", margin: "0 0 12px", letterSpacing: "-0.5px" }}>확인 중입니다...</h3>
-            <p style={{ fontSize: 15, color: "#666", margin: 0, lineHeight: 1.6, fontWeight: 500 }}>AI가 영수증 정보를<br/>꼼꼼하게 분석하고 있습니다.</p>
+            <p style={{ fontSize: 15, color: "#666", margin: "0 0 28px", lineHeight: 1.6, fontWeight: 500, whiteSpace: "pre-line" }}>{checkingMsg}</p>
+            <button onClick={cancelProcessing} style={{ width: "100%", padding: "14px", borderRadius: 16, border: "1.5px solid #eee", background: "#fff", color: "#999", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>취소</button>
+          </>
+        ) : type === "timeout_error" ? (
+          <>
+            <div style={{ fontSize: 56, marginBottom: 24 }}>⏱️</div>
+            <h3 style={{ fontSize: 20, fontWeight: 800, color: "#111", margin: "0 0 12px", letterSpacing: "-0.5px" }}>응답 시간 초과</h3>
+            <p style={{ fontSize: 15, color: "#666", margin: "0 0 32px", lineHeight: 1.6, fontWeight: 500 }}>네트워크가 지연되어<br/>분석이 중단되었습니다.</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <button 
+                onClick={() => processFile(file)} 
+                style={{ width: "100%", padding: "18px", borderRadius: 16, border: "none", background: "#000", color: "#fff", fontWeight: 800, fontSize: 16, cursor: "pointer" }}
+              >
+                다시 시도
+              </button>
+              <button onClick={onClose} style={{ width: "100%", padding: "16px", borderRadius: 16, border: "1.5px solid #eee", background: "#fff", color: "#999", fontWeight: 700, fontSize: 15, cursor: "pointer" }}>취소</button>
+            </div>
+          </>
+        ) : type === "api_key_error" ? (
+          <>
+            <div style={{ fontSize: 56, marginBottom: 24 }}>🔑</div>
+            <h3 style={{ fontSize: 20, fontWeight: 800, color: "#111", margin: "0 0 12px", letterSpacing: "-0.5px" }}>AI 연동 오류</h3>
+            <p style={{ fontSize: 15, color: "#e74c3c", margin: "0 0 36px", lineHeight: 1.6, fontWeight: 700 }}>AI API 키가 만료되었거나 차단되었습니다.<br/>관리자에게 문의해 주세요.</p>
+            <button onClick={onClose} style={{ width: "100%", padding: "20px", borderRadius: 20, border: "none", background: "#1A1C30", color: "#fff", fontWeight: 800, fontSize: 17, cursor: "pointer" }}>확인</button>
           </>
         ) : type === "holiday_error" ? (
           <>
