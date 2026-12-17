@@ -17,6 +17,7 @@ import {
   getMonthWeekdays,
   getMonthHolidays
 } from "../holidays";
+import { getDailyMealAllowance } from "../allowance";
 
 const HOLIDAYS = {
   includes: (dateStr) => isHoliday(dateStr),
@@ -123,56 +124,108 @@ function validate(d, allowed, existingSubs = []) {
   
   return issues;
 }
+const findProfileForSettlement = (profiles, settlement) => {
+  const email = (settlement?.user_email || "").trim().toLowerCase();
+  if (email) {
+    const byEmail = profiles.find(p => (p.email || "").trim().toLowerCase() === email);
+    if (byEmail) return byEmail;
+  }
+  const name = settlement?.user_name || settlement?.userName;
+  if (name) {
+    return profiles.find(p => (p.full_name || p.name) === name) || null;
+  }
+  return null;
+};
+
+const isSettlementHiddenOrDeactivated = (settlement, profiles, excludedEmailsLower, activeNamesSet) => {
+  const email = (settlement?.user_email || "").trim().toLowerCase();
+  if (email) {
+    return excludedEmailsLower.includes(email);
+  }
+  const name = settlement?.user_name || "미지정";
+  if (activeNamesSet.has(name)) return false;
+  return profiles.some(
+    p => (p.full_name || p.name) === name && excludedEmailsLower.includes((p.email || "").trim().toLowerCase())
+  );
+};
+
 const transformData = (settlements, profiles, month, adminLastSeen = {}, annualLeaves = {}, deactivatedEmails = [], hiddenEmails = []) => {
   const filtered = settlements.filter(s => s.date && s.date.startsWith(month.replace('.', '-')));
   const usersMap = {};
   
-  const deactivatedEmailsLower = deactivatedEmails.map(e => (e || "").toLowerCase());
-  const hiddenEmailsLower = hiddenEmails.map(e => (e || "").toLowerCase());
+  const deactivatedEmailsLower = deactivatedEmails.map(e => (e || "").trim().toLowerCase());
+  const hiddenEmailsLower = hiddenEmails.map(e => (e || "").trim().toLowerCase());
+  const excludedEmailsLower = [...deactivatedEmailsLower, ...hiddenEmailsLower];
 
-  const activeProfiles = profiles.filter(p => !deactivatedEmailsLower.includes((p.email || "").toLowerCase()) && !hiddenEmailsLower.includes((p.email || "").toLowerCase()));
-  const deactivatedNames = profiles.filter(p => deactivatedEmailsLower.includes((p.email || "").toLowerCase())).map(p => p.full_name || p.name);
-  const hiddenNames = profiles.filter(p => hiddenEmailsLower.includes((p.email || "").toLowerCase())).map(p => p.full_name || p.name);
-
-  // 1. Identify ALL active users from settlements to avoid missing anyone
-  const allKnownUserNames = new Set(
-    settlements
-      .map(s => s.user_name || "미지정")
-      .filter(name => name !== "미지정" && !deactivatedNames.includes(name) && !hiddenNames.includes(name) && !name.startsWith("__SYSTEM_"))
-  );
-  
-  // 2. Add users from active profiles
+  const activeProfiles = profiles.filter(p => !excludedEmailsLower.includes((p.email || "").trim().toLowerCase()));
+  const activeNamesSet = new Set(activeProfiles.map(p => p.full_name || p.name).filter(Boolean));
+  const activeProfileByName = {};
   activeProfiles.forEach(p => {
     const name = p.full_name || p.name;
-    if (name) allKnownUserNames.add(name);
+    if (name && !activeProfileByName[name]) activeProfileByName[name] = p;
   });
 
-  // 3. Initialize map for active known users across system
-  allKnownUserNames.forEach(userName => {
-    const p = activeProfiles.find(it => (it.full_name || it.name) === userName);
-    usersMap[userName] = {
-      id: userName,
-      name: userName,
-      department: p?.department || "기타",
-      totalSum: 0,
-      approvedSpent: 0,
-      pendingSpent: 0,
-      rejectedSpent: 0,
-      count: 0,
-      pendingCount: 0,
-      uniqueDates: new Set(),
-      history: [],
-      rejectionHistory: [],
-      unreadCount: 0
-    };
+  const makeUserEntry = (key, name, email, department) => ({
+    id: key,
+    name,
+    email: email || "",
+    department: department || "기타",
+    totalSum: 0,
+    approvedSpent: 0,
+    pendingSpent: 0,
+    rejectedSpent: 0,
+    count: 0,
+    pendingCount: 0,
+    uniqueDates: new Set(),
+    history: [],
+    rejectionHistory: [],
+    unreadCount: 0
   });
 
-  // Merge current month settlements into the map
+  // 1. Add users from active profiles (keyed by email when available)
+  activeProfiles.forEach(p => {
+    const name = p.full_name || p.name;
+    const emailLower = (p.email || "").trim().toLowerCase();
+    const key = emailLower || name;
+    if (key && !usersMap[key]) {
+      usersMap[key] = makeUserEntry(key, name || emailLower, emailLower, p.department);
+    }
+  });
+
+  // 2. Identify active users from settlements who may not exist in profiles
+  settlements.forEach(s => {
+    const userName = s.user_name || "미지정";
+    if (userName === "미지정" || userName.startsWith("__SYSTEM_")) return;
+    if (isSettlementHiddenOrDeactivated(s, profiles, excludedEmailsLower, activeNamesSet)) return;
+
+    const emailLower = (s.user_email || "").trim().toLowerCase();
+    const matchedProfile = emailLower
+      ? activeProfiles.find(p => (p.email || "").trim().toLowerCase() === emailLower)
+      : activeProfileByName[userName];
+    const key = emailLower || (matchedProfile?.email || "").trim().toLowerCase() || userName;
+
+    if (!usersMap[key]) {
+      usersMap[key] = makeUserEntry(
+        key,
+        matchedProfile?.full_name || matchedProfile?.name || userName,
+        emailLower || (matchedProfile?.email || "").trim().toLowerCase(),
+        matchedProfile?.department || "기타"
+      );
+    }
+  });
+
+  // 3. Merge current month settlements into the map
   filtered.forEach(s => {
     if (!s.id || !s.amount) return; // Skip invalid or ghost data
-    
+    if (isSettlementHiddenOrDeactivated(s, profiles, excludedEmailsLower, activeNamesSet)) return;
+
     const userName = s.user_name || "미지정";
-    const u = usersMap[userName];
+    const emailLower = (s.user_email || "").trim().toLowerCase();
+    const matchedProfile = emailLower
+      ? activeProfiles.find(p => (p.email || "").trim().toLowerCase() === emailLower)
+      : activeProfileByName[userName];
+    const key = emailLower || (matchedProfile?.email || "").trim().toLowerCase() || userName;
+    const u = usersMap[key];
     if (!u) return;
 
     const amt = parseInt(s.amount || 0);
@@ -1092,10 +1145,19 @@ export default function App() {
       .from('profiles')
       .select('*');
     if (!pError) {
-      const mappedProfiles = (pData || []).map(p => ({
-        ...p,
-        department: p.department === "본부" ? "개발" : p.department
-      }));
+      const seenEmails = new Set();
+      const mappedProfiles = (pData || [])
+        .filter(p => {
+          const em = (p.email || "").trim().toLowerCase();
+          if (!em) return true;
+          if (seenEmails.has(em)) return false;
+          seenEmails.add(em);
+          return true;
+        })
+        .map(p => ({
+          ...p,
+          department: p.department === "본부" ? "개발" : p.department
+        }));
       setAllProfiles(mappedProfiles);
     }
     
@@ -1156,11 +1218,16 @@ export default function App() {
   // Auto-switch to "Pending" if exists on month change, otherwise "All"
   useEffect(() => {
     if (rawSettlements.length > 0) {
-      const hiddenEmailsLower = hiddenEmails.map(e => (e || "").toLowerCase());
-      const hiddenNamesSet = new Set(allProfiles.filter(p => hiddenEmailsLower.includes((p.email || "").toLowerCase())).map(p => p.full_name || p.name));
+      const hiddenEmailsLower = hiddenEmails.map(e => (e || "").trim().toLowerCase());
+      const activeNamesSet = new Set(
+        allProfiles
+          .filter(p => !hiddenEmailsLower.includes((p.email || "").trim().toLowerCase()))
+          .map(p => p.full_name || p.name)
+          .filter(Boolean)
+      );
       const monthFiltered = rawSettlements
         .filter(s => s.date && s.date.startsWith(selectedMonth.replace('.', '-')))
-        .filter(s => !hiddenNamesSet.has(s.user_name || "미지정"));
+        .filter(s => !isSettlementHiddenOrDeactivated(s, allProfiles, hiddenEmailsLower, activeNamesSet));
       const hasPending = monthFiltered.some(s => s.status === "예외요청" || s.status === "보류");
       setFilterType(hasPending ? "pending" : "all");
     }
@@ -1182,21 +1249,30 @@ export default function App() {
 
   const allPendingRequests = useMemo(() => {
     const requests = [];
-    const hiddenEmailsLower = hiddenEmails.map(e => (e || "").toLowerCase());
-    const hiddenNamesSet = new Set(allProfiles.filter(p => hiddenEmailsLower.includes((p.email || "").toLowerCase())).map(p => p.full_name || p.name));
+    const hiddenEmailsLower = hiddenEmails.map(e => (e || "").trim().toLowerCase());
+    const activeNamesSet = new Set(
+      allProfiles
+        .filter(p => !hiddenEmailsLower.includes((p.email || "").trim().toLowerCase()))
+        .map(p => p.full_name || p.name)
+        .filter(Boolean)
+    );
     rawSettlements
       .filter(s => s.date && s.date.startsWith(selectedMonth.replace('.', '-')))
-      .filter(s => !hiddenNamesSet.has(s.user_name || "미지정"))
+      .filter(s => !isSettlementHiddenOrDeactivated(s, allProfiles, hiddenEmailsLower, activeNamesSet))
       .forEach(s => {
       if (s.status === "예외요청" || s.status === "보류" || s.status === "반려" || (s.status === "승인완료" && (s.exc_text || s.excText))) {
         // "Replaced" logic: Is there another settlement for the same user on the same date with different ID?
         // We consider it replaced if:
         // 1. There is ANY settlement with status "승인완료" on that day.
         // 2. OR there is a NEWER settlement (higher ID) on that day.
-        const sameDayRecords = rawSettlements.filter(o => 
-          (o.user_name || o.userName || o.full_name) === (s.user_name || s.userName || s.full_name) && 
-          o.date === s.date
-        );
+        const sEmail = (s.user_email || "").trim().toLowerCase();
+        const sameDayRecords = rawSettlements.filter(o => {
+          const oEmail = (o.user_email || "").trim().toLowerCase();
+          const sameUser = (sEmail && oEmail)
+            ? oEmail === sEmail
+            : (o.user_name || o.userName || o.full_name) === (s.user_name || s.userName || s.full_name);
+          return sameUser && o.date === s.date;
+        });
         
         const hasApprovedOnDay = sameDayRecords.some(o => o.status === "승인완료");
         
@@ -1216,10 +1292,12 @@ export default function App() {
           isReplaced = String(s.id) !== String(latest?.id);
         }
 
+        const matchedProfile = findProfileForSettlement(allProfiles, s);
         requests.push({ 
           user: { 
-            name: s.user_name || "미지정", 
-            department: allProfiles.find(p => (p.full_name || p.name) === s.user_name)?.department || "기타"
+            name: s.user_name || "미지정",
+            email: sEmail || (matchedProfile?.email || "").trim().toLowerCase(),
+            department: matchedProfile?.department || "기타"
           }, 
           item: {
             id: s.id,
@@ -1294,19 +1372,24 @@ export default function App() {
   }, [allProfiles, printSelectedDept, deactivatedEmails, hiddenEmails]);
 
   const approvedSettlementsForMonth = useMemo(() => {
-    const hiddenEmailsLower = hiddenEmails.map(e => (e || "").toLowerCase());
-    const hiddenNamesSet = new Set(allProfiles.filter(p => hiddenEmailsLower.includes((p.email || "").toLowerCase())).map(p => p.full_name || p.name));
+    const hiddenEmailsLower = hiddenEmails.map(e => (e || "").trim().toLowerCase());
+    const activeNamesSet = new Set(
+      allProfiles
+        .filter(p => !hiddenEmailsLower.includes((p.email || "").trim().toLowerCase()))
+        .map(p => p.full_name || p.name)
+        .filter(Boolean)
+    );
     return rawSettlements.filter(s => 
       s.status === "승인완료" && 
       s.date && 
       s.date.startsWith(selectedMonth.replace('.', '-')) &&
-      !hiddenNamesSet.has(s.user_name || "미지정")
+      !isSettlementHiddenOrDeactivated(s, allProfiles, hiddenEmailsLower, activeNamesSet)
     );
   }, [rawSettlements, selectedMonth, allProfiles, hiddenEmails]);
 
   const filteredApprovedSettlements = useMemo(() => {
     return approvedSettlementsForMonth.filter(s => {
-      const userProfile = allProfiles.find(p => (p.full_name || p.name) === s.user_name);
+      const userProfile = findProfileForSettlement(allProfiles, s);
       const userDept = userProfile?.department || "기타";
       const matchDept = printSelectedDept === "전체" || userDept === printSelectedDept;
       const matchEmployee = !printSearchEmployee.trim() || 
@@ -1742,9 +1825,10 @@ export default function App() {
 
   const totals = useMemo(() => {
     const monthFiltered = rawSettlements.filter(s => s.date && s.date.startsWith(selectedMonth.replace('.', '-')));
+    const dailyAllowance = getDailyMealAllowance(selectedMonth);
     
     // 승인된 금액(한도 내) 합계
-    const total = monthlyUsers.reduce((acc, u) => acc + Math.min(u.approvedSpent, u.monthWeekdays * 10000), 0);
+    const total = monthlyUsers.reduce((acc, u) => acc + Math.min(u.approvedSpent, u.monthWeekdays * dailyAllowance), 0);
       
     // 보류 중인 금액 합계
     // Use monthlyUsers to get consistent counts with the tabs/cards
@@ -1763,10 +1847,11 @@ export default function App() {
   const printFilteredUsersTotal = useMemo(() => {
     if (!printSearchEmployee.trim()) return totals?.total || 0;
     const query = printSearchEmployee.toLowerCase().trim();
+    const dailyAllowance = getDailyMealAllowance(selectedMonth);
     return monthlyUsers
       .filter(u => u.name && u.name.toLowerCase().includes(query))
-      .reduce((acc, u) => acc + Math.min(u.approvedSpent, u.monthWeekdays * 10000), 0);
-  }, [monthlyUsers, printSearchEmployee, totals]);
+      .reduce((acc, u) => acc + Math.min(u.approvedSpent, u.monthWeekdays * dailyAllowance), 0);
+  }, [monthlyUsers, printSearchEmployee, totals, selectedMonth]);
 
 
   const handleLogout = async () => {
@@ -1813,7 +1898,7 @@ export default function App() {
           ext = "png";
         }
         
-        const userProfile = allProfiles.find(p => (p.full_name || p.name) === item.user_name);
+        const userProfile = findProfileForSettlement(allProfiles, item);
         const dept = userProfile?.department || "기타";
         
         const fileName = `${item.date}_${dept}_${item.user_name || "미지정"}_${parseInt(item.amount || 0)}.${ext}`;
@@ -2545,7 +2630,9 @@ export default function App() {
                             onClick={(e) => {
                               if (user.pendingCount > 0) {
                                 e.stopPropagation();
-                                const firstIdx = allPendingRequests.findIndex(req => req.user.name === user.name);
+                                const firstIdx = allPendingRequests.findIndex(req =>
+                                  (req.user.email && user.email) ? req.user.email === user.email : req.user.name === user.name
+                                );
                                 if (firstIdx !== -1) setReviewIndex(firstIdx);
                                 setIsReviewPanelOpen(true);
                               }
@@ -2560,7 +2647,7 @@ export default function App() {
                         <div className="info-hero">
                           <div className="info-label">{selectedMonthNum}월 총 입금 금액</div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div className="info-amount">₩{Math.min(user.approvedSpent, user.monthWeekdays * 10000).toLocaleString()}</div>
+                            <div className="info-amount">₩{Math.min(user.approvedSpent, user.monthWeekdays * getDailyMealAllowance(selectedMonth)).toLocaleString()}</div>
                             <button className={`more-link ${expandedUsers[user.id] ? 'open' : ''}`} onClick={(e) => toggleExpand(e, user.id)}>
                               더보기
                               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
@@ -2594,7 +2681,9 @@ export default function App() {
                                 onClick={(e) => {
                                   if (user.pendingSpent > 0) {
                                     e.stopPropagation();
-                                    const idx = allPendingRequests.findIndex(r => r.user.name === user.name);
+                                    const idx = allPendingRequests.findIndex(r =>
+                                      (r.user.email && user.email) ? r.user.email === user.email : r.user.name === user.name
+                                    );
                                     if (idx !== -1) setReviewIndex(idx);
                                     setIsReviewPanelOpen(true);
                                   }
@@ -2878,10 +2967,11 @@ export default function App() {
                     const leaveA = annualLeaves[nameA]?.[selectedMonth] || 0;
                     const leaveB = annualLeaves[nameB]?.[selectedMonth] || 0;
                     const baseDays = getMonthWeekdays(selectedMonth);
+                    const dailyAllowance = getDailyMealAllowance(selectedMonth);
                     const netA = Math.max(0, baseDays - leaveA);
                     const netB = Math.max(0, baseDays - leaveB);
-                    const limitA = netA * 10000;
-                    const limitB = netB * 10000;
+                    const limitA = netA * dailyAllowance;
+                    const limitB = netB * dailyAllowance;
 
                     let valA, valB;
                     if (leavesSortField === "name") {
@@ -2948,7 +3038,7 @@ export default function App() {
                         </div>
                       </td>
                       <td style={{ padding: '16px', fontSize: '0.95rem', fontWeight: 800, color: '#000', textAlign: 'center' }}>{netDays}일</td>
-                      <td style={{ padding: '16px', fontSize: '1.05rem', fontWeight: 950, color: '#000', textAlign: 'right' }}>₩{(netDays * 10000).toLocaleString()}원</td>
+                      <td style={{ padding: '16px', fontSize: '1.05rem', fontWeight: 950, color: '#000', textAlign: 'right' }}>₩{(netDays * getDailyMealAllowance(selectedMonth)).toLocaleString()}원</td>
                     </tr>
                   );
                 })}
@@ -3710,7 +3800,7 @@ export default function App() {
                             <td>
                               {s.user_name || "미지정"}{" "}
                               <span style={{ fontSize: '0.75rem', color: '#888', fontWeight: 600 }}>
-                                ({allProfiles.find(p => (p.full_name || p.name) === s.user_name)?.department || "기타"})
+                                ({findProfileForSettlement(allProfiles, s)?.department || "기타"})
                               </span>
                             </td>
                             <td>{s.store_name || s.storeName || "상호명 없음"}</td>
@@ -3746,7 +3836,7 @@ export default function App() {
                   ) : (
                     <div className="receipt-masonry-grid">
                       {sortedFilteredApprovedSettlements.map(s => {
-                        const dept = allProfiles.find(p => (p.full_name || p.name) === s.user_name)?.department || "기타";
+                        const dept = findProfileForSettlement(allProfiles, s)?.department || "기타";
                         return (
                           <div 
                             key={s.id} 
@@ -4534,7 +4624,7 @@ export default function App() {
                     <td style={{ textAlign: 'center' }}>{idx + 1}</td>
                     <td>{s.date}</td>
                     <td>{s.user_name || "미지정"}</td>
-                    <td>{allProfiles.find(p => (p.full_name || p.name) === s.user_name)?.department || "기타"}</td>
+                    <td>{findProfileForSettlement(allProfiles, s)?.department || "기타"}</td>
                     <td>{s.store_name || s.storeName || "상호명 없음"}</td>
                     <td>{s.category || "-"}</td>
                     <td className="amount">₩{parseInt(s.amount || 0).toLocaleString()}</td>
@@ -4555,7 +4645,7 @@ export default function App() {
             {approvedSettlementsForMonth
               .filter(s => selectedPrintIds.has(s.id))
               .map((s, idx) => {
-                const dept = allProfiles.find(p => (p.full_name || p.name) === s.user_name)?.department || "기타";
+                const dept = findProfileForSettlement(allProfiles, s)?.department || "기타";
                 return (
                   <div key={s.id} className="print-card-item">
                     <div className="print-card-badge">No. {idx + 1}</div>

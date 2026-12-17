@@ -175,11 +175,20 @@ function App() {
         triggerAlert(`가입 실패: ${error.message}`)
       }
     } else {
-      // 회원가입 성공 시 profiles 테이블에도 성명 정보 저장
+      // 회원가입 성공 시 profiles 테이블에도 성명 정보 저장 (중복 이메일 방지)
       try {
-        await supabase.from('profiles').insert([
-          { full_name: name, email: `${userId}@daumit.net`, department: dept }
-        ]);
+        const normalizedEmail = `${userId}@daumit.net`.trim().toLowerCase();
+        const { data: existingProf } = await supabase
+          .from('profiles')
+          .select('id')
+          .ilike('email', normalizedEmail)
+          .limit(1);
+
+        if (!existingProf || existingProf.length === 0) {
+          await supabase.from('profiles').insert([
+            { full_name: name, email: normalizedEmail, department: dept }
+          ]);
+        }
       } catch (e) {
         console.error("Profile creation failed:", e);
       }

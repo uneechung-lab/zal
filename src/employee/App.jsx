@@ -24,6 +24,12 @@ import {
   getMonthWeekdays,
   getMonthHolidays
 } from "../holidays";
+import {
+  getDailyMealAllowance,
+  DAILY_ALLOWANCE_FROM_2027,
+  is2027NewYearPopupActive,
+  NEW_YEAR_2027_POPUP_STORAGE_KEY
+} from "../allowance";
 
 const HOLIDAYS = {
   includes: (dateStr) => isHoliday(dateStr),
@@ -204,7 +210,10 @@ function BottomSheetPicker({ isOpen, onClose, year, month, week, onConfirm }) {
   const limitDate = new Date();
   limitDate.setMonth(now.getMonth() - 3);
 
-  const years = [2024, 2025, 2026, 2027].filter(y => y >= limitDate.getFullYear() && y <= now.getFullYear());
+  const years = Array.from(
+    { length: Math.max(4, now.getFullYear() - 2024 + 1) },
+    (_, i) => 2024 + i
+  ).filter(y => y >= limitDate.getFullYear() && y <= now.getFullYear());
   const months = Array.from({length: 12}, (_, i) => i + 1).filter(m => {
     const firstDay = new Date(tempY, m - 1, 1);
     const lastDay = new Date(tempY, m, 0);
@@ -601,6 +610,22 @@ export default function App() {
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(() => {
     return globalIsRecoverySession || localStorage.getItem('is_resetting_password') === 'true';
   });
+  const [isNewYearPopupOpen, setIsNewYearPopupOpen] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("previewPopup") === "2027") return true;
+      if (!is2027NewYearPopupActive()) return false;
+      return localStorage.getItem(NEW_YEAR_2027_POPUP_STORAGE_KEY) !== "true";
+    } catch {
+      return is2027NewYearPopupActive();
+    }
+  });
+  const handleDismissNewYearPopupForever = () => {
+    try {
+      localStorage.setItem(NEW_YEAR_2027_POPUP_STORAGE_KEY, "true");
+    } catch {}
+    setIsNewYearPopupOpen(false);
+  };
   const [newPassword, setNewPassword] = useState("");
 
   useEffect(() => {
@@ -772,14 +797,29 @@ export default function App() {
   };
 
   const fetchSubs = async () => {
-    if (!user?.full_name) return;
+    if (!user?.full_name && !user?.email) return;
     setSubs([]); // Clear previous user data before fetching new ones
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/settlements?user_name=eq.${encodeURIComponent(user.full_name)}&order=created_at.desc`, {
-        headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
-      });
-      const data = await res.json();
-      setSubs(data);
+      let query = supabase
+        .from('settlements')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (user?.email && user?.full_name) {
+        const emailLower = user.email.trim().toLowerCase();
+        query = query.or(`user_email.ilike."${emailLower}",and(user_email.is.null,user_name.eq."${user.full_name}")`);
+      } else if (user?.email) {
+        query = query.ilike('user_email', user.email.trim().toLowerCase());
+      } else {
+        query = query.eq('user_name', user.full_name);
+      }
+
+      const { data, error } = await query;
+      if (!error && Array.isArray(data)) {
+        setSubs(data);
+      } else if (error) {
+        console.error("fetchSubs error:", error);
+      }
     } catch (e) { console.error(e); }
   };
 
@@ -978,7 +1018,8 @@ export default function App() {
         status: finalStatus,
         exc_text: isEx ? excText : null,
         image_url: data.image_url || preview,
-        user_name: user.full_name
+        user_name: user.full_name,
+        user_email: (user.email || "").trim().toLowerCase() || null
       };
 
       const saveResp = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/settlements`, {
@@ -1305,7 +1346,7 @@ export default function App() {
     const leaveKey = `${selYear}.${String(selMonth).padStart(2, '0')}`;
     const userLeaves = annualLeaves[user?.full_name]?.[leaveKey] || 0;
     const workingDays = Math.max(0, baseWeekdays - userLeaves);
-    const monthlyLimit = workingDays * 10000;
+    const monthlyLimit = workingDays * getDailyMealAllowance(selYear, selMonth);
     const approvedTotal = Math.min(approvedSum, monthlyLimit);
     const pendingTotal = totals.pending;
     const rejectedTotal = totals.rejected;
@@ -2091,7 +2132,7 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
     const myMonthHolidays = getMonthHolidays(myYear, myMonth);
     const myLeaveKey = `${myYear}.${String(myMonth).padStart(2, '0')}`;
     const myUserLeaves = annualLeaves[user?.full_name]?.[myLeaveKey] || 0;
-    const myLimit = Math.max(0, baseMyWeekdays - myUserLeaves) * 10000;
+    const myLimit = Math.max(0, baseMyWeekdays - myUserLeaves) * getDailyMealAllowance(myYear, myMonth);
     const monthApprovedSum = monthSubs.reduce((a, s) => a + parseInt(s.amount || 0), 0);
     const monthTotal = Math.min(monthApprovedSum, myLimit);
 
@@ -2329,7 +2370,11 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
     );
   };
 
-  const AppPolicy = () => (
+  const AppPolicy = () => {
+    const currentDailyAllowance = getDailyMealAllowance();
+    const isBeforeIncrease = currentDailyAllowance < DAILY_ALLOWANCE_FROM_2027;
+
+    return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", background: C.bg, height: "100%", overflow: "hidden" }}>
         {/* Header */}
         <div style={{ padding: "24px 28px", display: "flex", alignItems: "center", gap: 16 }}>
@@ -2394,21 +2439,32 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
                         <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", marginBottom: 24 }}>정산 및 지급 절차</h2>
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             {[
-                                { label: "지원금", val: "근무일수 x 10,000원" },
+                                {
+                                    label: "지원금",
+                                    val: `근무일수 x ${currentDailyAllowance.toLocaleString()}원`,
+                                    sub: isBeforeIncrease ? `2027년 1월부터 ${DAILY_ALLOWANCE_FROM_2027.toLocaleString()}원 상향` : null
+                                },
                                 { label: "대상 기간", val: "해당 월 전체" },
                                 { label: "제출 마감", val: "익월 5일까지" },
                                 { label: "지급일", val: "매월 10일", accent: true }
                             ].map((row, idx) => (
-                                <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: row.sub ? "flex-start" : "center" }}>
                                     <span style={{ fontSize: 16, color: "#999", fontWeight: 700 }}>{row.label}</span>
-                                    <span style={{ 
-                                        fontSize: 16, 
-                                        fontWeight: 900, 
-                                        color: row.accent ? "#E24B4A" : "#111",
-                                        textAlign: "right"
-                                    }}>
-                                        {row.val}
-                                    </span>
+                                    <div style={{ textAlign: "right" }}>
+                                        <span style={{ 
+                                            fontSize: 16, 
+                                            fontWeight: 900, 
+                                            color: row.accent ? "#E24B4A" : "#111",
+                                            display: "block"
+                                        }}>
+                                            {row.val}
+                                        </span>
+                                        {row.sub && (
+                                            <span style={{ fontSize: 12, fontWeight: 700, color: "#E24B4A", display: "block", marginTop: 4 }}>
+                                                {row.sub}
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -2504,7 +2560,8 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
             </div>
         </div>
     </div>
-  );
+    );
+  };
 
   const screens = { 
     home: <AppHome 
@@ -2827,6 +2884,82 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
           </div>
         )}
         <BottomSheetPicker isOpen={isPickerOpen} onClose={() => setIsPickerOpen(false)} year={selYear} month={selMonth} week={selWeek} onConfirm={(y, m, w) => { setSelYear(y); setSelMonth(m); setSelWeek(w); }} />
+        {isNewYearPopupOpen && user && step === "home" && !isResetPasswordOpen && (
+          <div
+            onClick={() => setIsNewYearPopupOpen(false)}
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(0,0,0,0.62)",
+              backdropFilter: "blur(3px)",
+              zIndex: 10500,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 24
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: 360,
+                background: "#fff",
+                borderRadius: 28,
+                overflow: "hidden",
+                boxShadow: "0 24px 48px rgba(0,0,0,0.28)"
+              }}
+            >
+              <img
+                src="/2027.webp"
+                alt="2027년 식대 지원 2천원 상향 안내"
+                style={{
+                  width: "100%",
+                  height: "auto",
+                  maxHeight: "72vh",
+                  objectFit: "contain",
+                  display: "block",
+                  background: "#F3EFE6"
+                }}
+              />
+              <div style={{ display: "flex", borderTop: "1px solid #f0ece1", background: "#fff" }}>
+                <button
+                  type="button"
+                  onClick={handleDismissNewYearPopupForever}
+                  style={{
+                    flex: 1,
+                    padding: "16px 12px",
+                    background: "transparent",
+                    border: "none",
+                    color: "#777",
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: "pointer"
+                  }}
+                >
+                  다시 보지 않기
+                </button>
+                <div style={{ width: 1, background: "#f0ece1" }} />
+                <button
+                  type="button"
+                  onClick={() => setIsNewYearPopupOpen(false)}
+                  style={{
+                    flex: 1,
+                    padding: "16px 12px",
+                    background: "transparent",
+                    border: "none",
+                    color: "#111",
+                    fontSize: 15,
+                    fontWeight: 800,
+                    cursor: "pointer"
+                  }}
+                >
+                  닫기
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {isResetPasswordOpen && (
           <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 12000, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
             <div style={{ background: "#fff", borderRadius: 32, padding: "40px 28px 32px", width: "100%", maxWidth: 360, boxShadow: "0 20px 40px rgba(0,0,0,0.15)" }}>
