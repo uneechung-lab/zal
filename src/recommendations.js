@@ -37,7 +37,7 @@ const EXCLUDED_STORE_PATTERNS = [
   /b\.?g\.?f\.?리테일/i,
   /claude\.ai|openai|chatgpt|cursor|subscription/i,
   /병원|의원|약국|치과|한의원/,
-  /오티디코퍼레이션|otd\s*corp/i,
+  /오티디코퍼레이션|otd\s*corp|디스트릭트\s*엠|district\s*m/i,
   /^매장$/
 ];
 
