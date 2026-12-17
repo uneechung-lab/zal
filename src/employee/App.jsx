@@ -30,6 +30,13 @@ import {
   is2027NewYearPopupActive,
   NEW_YEAR_2027_POPUP_STORAGE_KEY
 } from "../allowance";
+import {
+  cleanAndMergeRestaurants,
+  buildActiveAreas,
+  normalizeAreaName,
+  normalizeStoreKey
+} from "../recommendations";
+import MenuRecommendation from "./MenuRecommendation";
 
 const HOLIDAYS = {
   includes: (dateStr) => isHoliday(dateStr),
@@ -566,6 +573,35 @@ export default function App() {
   const [checkingMsg, setCheckingMsg] = useState("AI가 영수증 정보를\n꼼꼼하게 분석하고 있습니다.");
 
   const [annualLeaves, setAnnualLeaves] = useState({});
+  const [recAreas, setRecAreas] = useState([]);
+  const [recRestaurants, setRecRestaurants] = useState([]);
+  const [recLoading, setRecLoading] = useState(false);
+  const [recLoaded, setRecLoaded] = useState(false);
+
+  const fetchRecommendations = async () => {
+    setRecLoading(true);
+    try {
+      const [areaRes, storeRes] = await Promise.all([
+        supabase.from('meal_area_stats').select('*'),
+        supabase.from('meal_recommendation_stats').select('*')
+      ]);
+
+      if (!areaRes.error && !storeRes.error && Array.isArray(storeRes.data)) {
+        const merged = cleanAndMergeRestaurants(storeRes.data);
+        const activeAreas = buildActiveAreas(areaRes.data || [], merged);
+        setRecRestaurants(merged);
+        setRecAreas(activeAreas);
+        setRecLoaded(true);
+      } else {
+        setRecLoaded(true);
+      }
+    } catch (e) {
+      console.warn("fetchRecommendations skipped:", e);
+      setRecLoaded(true);
+    } finally {
+      setRecLoading(false);
+    }
+  };
 
   const fetchAnnualLeaves = async () => {
     try {
@@ -605,6 +641,7 @@ export default function App() {
 
   useEffect(() => {
     fetchAnnualLeaves();
+    fetchRecommendations();
   }, []);
 
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(() => {
@@ -963,6 +1000,18 @@ export default function App() {
     }
   };
 
+  const deleteReceiptStorageFile = async (imageUrl) => {
+    try {
+      if (!imageUrl || !imageUrl.includes("/receipts/")) return;
+      const rawName = imageUrl.split("/receipts/")[1]?.split("?")[0];
+      if (!rawName) return;
+      const fileName = decodeURIComponent(rawName);
+      await supabase.storage.from("receipts").remove([fileName]);
+    } catch (e) {
+      console.warn("Storage cleanup skipped:", e);
+    }
+  };
+
   const reset = () => { 
     setStep("home"); setFile(null); setPreview(null); setOcr(null); setIssues([]); setExcType(""); setExcText(""); setModal(null); setDeleteId(null);
     fetchSubs();
@@ -983,6 +1032,7 @@ export default function App() {
       // 중복 교체 건이 있으면 먼저 확실히 삭제
       if (duplicateId) {
         try {
+          const oldDup = subs.find(s => s.id === duplicateId);
           const { error } = await Promise.race([
             supabase
               .from('settlements')
@@ -998,6 +1048,7 @@ export default function App() {
             setIsSubmitting(false);
             return; // 삭제 실패 시 중단
           }
+          if (oldDup?.image_url) deleteReceiptStorageFile(oldDup.image_url);
           setDuplicateId(null);
         } catch (e) {
           console.error("Duplicate Delete Error:", e);
@@ -1009,6 +1060,13 @@ export default function App() {
       }
 
       const finalStatus = isEx ? "예외요청" : "승인완료";
+      const normalizedStoreKey = normalizeStoreKey(data.storeName || data.store_name || "");
+      let resolvedArea = normalizeAreaName(data.area || data.store_area, data.address || data.store_address, data.storeName || data.store_name);
+      if (!resolvedArea && normalizedStoreKey && recRestaurants.length > 0) {
+        const knownStore = recRestaurants.find(r => r.store_key === normalizedStoreKey && r.store_area);
+        if (knownStore) resolvedArea = knownStore.store_area;
+      }
+
       const payload = {
         store_name: data.storeName || data.store_name,
         date: data.date,
@@ -1019,14 +1077,30 @@ export default function App() {
         exc_text: isEx ? excText : null,
         image_url: data.image_url || preview,
         user_name: user.full_name,
-        user_email: (user.email || "").trim().toLowerCase() || null
+        user_email: (user.email || "").trim().toLowerCase() || null,
+        store_address: (data.address || data.store_address || "").trim() || null,
+        store_area: resolvedArea || null
       };
 
-      const saveResp = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/settlements`, {
+      let saveResp = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/settlements`, {
         method: "POST",
         headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       }, 15000);
+      if (!saveResp.ok && saveResp.status === 400) {
+        const errTxt = await saveResp.text().catch(() => "");
+        if (errTxt.includes("store_address") || errTxt.includes("store_area")) {
+          const { store_address, store_area, ...legacyPayload } = payload;
+          saveResp = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/settlements`, {
+            method: "POST",
+            headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" },
+            body: JSON.stringify(legacyPayload)
+          }, 15000);
+        } else {
+          console.error("Settlement save error:", saveResp.status, errTxt);
+          throw new Error(`SAVE_FAILED_${saveResp.status}`);
+        }
+      }
       if (!saveResp.ok) {
         const errTxt = await saveResp.text().catch(() => "");
         console.error("Settlement save error:", saveResp.status, errTxt);
@@ -1103,10 +1177,23 @@ export default function App() {
       // 스토리지 업로드와 AI 분석을 병렬로 실행 (모바일 대기시간 최소화)
       const storagePromise = uploadToStorage(compressed.blob, f.name, signal);
 
+      const knownAreasHint = recAreas.length > 0
+        ? recAreas.map(a => a.area).join(", ")
+        : "여의도, 서울대입구, 을지로·명동, 판교, 마포·공덕";
+
       const payload = {
         contents: [{
           parts: [
-            { text: "이 이미지는 결제 영수증 또는 승인 내역 스크린샷입니다. 이미지에서 글씨를 인식하여 다음 정보를 추출하고 반드시 JSON 형태로 반환하세요:\n1. storeName: 결제 가맹점, 음식점이나 가게의 정확한 상호명\n2. date: 결제 날짜 (반드시 YYYY-MM-DD 형식으로 변환)\n3. time: 결제 시간 (HH:MM 형식으로 변환)\n4. amount: 최종 승인 금액 숫자 (단위나 콤마 제외, 숫자만 입력)\n5. category: 가맹점 업종 정보. 가급적 [한식, 일식, 중식, 양식, 분식, 카페, 패스트푸드, 일반음식점, 편의점, 베이커리] 중 하나로 대분류하여 기입해 주세요. 절대로 구체적인 메뉴 이름이나 음식 이름(예: 돈까스, 피자, 커피, 삼겹살, 제육볶음 등)을 업종명으로 사용하지 마세요. 예를 들어, 돈까스 전문점은 '일식' 또는 '양식' 또는 '일반음식점'으로, 피자나 파스타 전문점은 '양식'으로, 국밥집은 '한식'으로 기입해야 합니다. 정말 알 수 없는 경우에만 빈 문자열(\"\")을 반환하세요.\n\n다른 형태 없이 오직 { \"storeName\": \"\", \"date\": \"\", \"time\": \"\", \"amount\": \"\", \"category\": \"\" } 형태의 순수 JSON만 반환하세요." },
+            { text: `이 이미지는 결제 영수증 또는 승인 내역 스크린샷입니다. 이미지에서 글씨를 인식하여 다음 정보를 추출하고 반드시 JSON 형태로 반환하세요:
+1. storeName: 결제 가맹점, 음식점이나 가게의 정확한 상호명
+2. date: 결제 날짜 (반드시 YYYY-MM-DD 형식으로 변환)
+3. time: 결제 시간 (HH:MM 형식으로 변환)
+4. amount: 최종 승인 금액 숫자 (단위나 콤마 제외, 숫자만 입력)
+5. category: 가맹점 업종 정보. 가급적 [한식, 일식, 중식, 양식, 분식, 카페, 패스트푸드, 일반음식점, 편의점, 베이커리] 중 하나로 대분류하여 기입해 주세요. 절대로 구체적인 메뉴 이름이나 음식 이름(예: 돈까스, 피자, 커피, 삼겹살, 제육볶음 등)을 업종명으로 사용하지 마세요. 정말 알 수 없는 경우에만 빈 문자열("")을 반환하세요.
+6. address: 영수증에 적힌 가맹점 도로명 또는 지번 주소 (이미지에 주소가 없으면 빈 문자열 "")
+7. area: 가맹점이 위치한 대표 생활권/역세권명. 다음 기존 권역 중 해당하면 반드시 그 이름을 그대로 사용하세요: [${knownAreasHint}]. 기존 권역에 없는 새로운 지역이라면 주소 또는 지점명 기준으로 직장인들이 부르는 깔끔한 대표 생활권명(예: 강남·역삼, 가산·구로, 상암, 성수, 잠실, 광화문·종로, 서초·교대, 광교 등)을 작성하세요. 주소와 상호명 모두에서 지역을 알 수 없으면 빈 문자열 ""을 반환하세요.
+
+다른 형태 없이 오직 { "storeName": "", "date": "", "time": "", "amount": "", "category": "", "address": "", "area": "" } 형태의 순수 JSON만 반환하세요.` },
             { inlineData: { mimeType: compressed.mimeType, data: compressed.base64 } }
           ]
         }],
@@ -1165,12 +1252,18 @@ export default function App() {
       if (/^\d{2}\.\d{2}\.\d{2}/.test(rawDate)) rawDate = "20" + rawDate;
       const safeDate = rawDate.replace(/\./g, "-").trim().split(" ")[0] || "";
 
+      const rawStoreName = parsed.storeName || parsed.store || parsed.merchant || "";
+      const rawAddress = parsed.address || parsed.storeAddress || "";
+      const rawArea = normalizeAreaName(parsed.area || parsed.storeArea || "", rawAddress, rawStoreName);
+
       const result = {
-        storeName: parsed.storeName || parsed.store || parsed.merchant || "",
+        storeName: rawStoreName,
         date: safeDate,
         time: parsed.time || parsed.usageTime || "",
         amount: String(parsed.amount || parsed.totalAmount || "").replace(/[^\d]/g, ""),
         category: parsed.category || parsed.businessType || "",
+        address: rawAddress,
+        area: rawArea || "",
         image_url: finalImgUrl
       };
 
@@ -1534,7 +1627,7 @@ export default function App() {
             <p style={{ textAlign: "center", fontSize: 12, color: "#999", fontWeight: 700, margin: "0 0 4px" }}>영수증을 올리면 음식이 채워집니다</p>
             <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} style={{ display: "none" }} />
             <button onClick={() => fileRef.current.click()} style={{ width: "100%", padding: "24px", borderRadius: 16, border: "none", background: "#000", color: "#fff", fontWeight: 800, fontSize: 18 }}>영수증 올리기</button>
-            <button onClick={() => { doPick(); setStep("menu"); }} style={{ width: "100%", padding: "20px", borderRadius: 16, border: "1px solid #000", background: "transparent", color: "#000", fontWeight: 700, fontSize: 17 }}>오늘 뭐 먹지?</button>
+            <button onClick={() => { doPick(); if (!recLoaded && !recLoading) fetchRecommendations(); setStep("menu"); }} style={{ width: "100%", padding: "20px", borderRadius: 16, border: "1px solid #000", background: "transparent", color: "#000", fontWeight: 700, fontSize: 17 }}>오늘 뭐 먹지?</button>
           </div>
         </div>
       </div>
@@ -2042,65 +2135,6 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
     </div>
   );
 }
-
-  const AppMenu = () => {
-    const [tY, setTY] = useState(0);
-    const [pullY, setPullY] = useState(0);
-
-    return (
-      <div 
-        style={{ flex: 1, display: "flex", flexDirection: "column", background: C.bg, height: "100%", overflow: "hidden", position: "relative" }}
-        onTouchStart={e => setTY(e.touches[0].clientY)}
-        onTouchMove={e => {
-          if (tY) {
-            const dy = e.touches[0].clientY - tY;
-            if (dy > 0 && dy < 200) setPullY(dy);
-          }
-        }}
-        onTouchEnd={e => {
-          if (pullY > 80) {
-            window.location.href = window.location.pathname + "?step=" + step;
-          }
-          setTY(0);
-          setPullY(0);
-        }}
-      >
-        {pullY > 10 && (
-          <div style={{ height: pullY, display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 13, fontWeight: 700, pointerEvents: "none", opacity: Math.min(1, pullY / 80) }}>
-            {pullY > 80 ? "새로고침을 위해 손을 놓으세요 🔄" : "당겨서 새로고침 ↓"}
-          </div>
-        )}
-        <div style={{ padding: "24px 28px", display: "flex", alignItems: "center", gap: 16 }}>
-          <button onClick={() => { setStep("home"); window.history.replaceState({}, '', window.location.pathname); }} style={{ background: "none", border: "none", cursor: "pointer", padding: 0 }}><Icon.Back /></button>
-          <span style={{ fontWeight: 800, fontSize: 18 }}>오늘 뭐 먹지?</span>
-        </div>
-        
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "20px", textAlign: "center" }}>
-          <div style={{ fontSize: "min(20vh, 100px)", marginBottom: 24 }}>{pick?.emoji || "🤔"}</div>
-          <p style={{ fontSize: 16, color: "#888", marginBottom: 8, fontWeight: 600 }}>{pick?.cat}</p>
-          <h2 style={{ fontSize: 32, fontWeight: 900, margin: 0, letterSpacing: "-1px" }}>{pick?.name} 어떠세요?</h2>
-        </div>
-
-        <div style={{ padding: "16px 28px 32px", display: "flex", gap: 12, zIndex: 10, flexShrink: 0, paddingBottom: "calc(env(safe-area-inset-bottom, 24px) + 16px)" }}>
-          <button 
-            onClick={() => {
-              if(pick?.name) window.open(`https://m.map.naver.com/search2/search.naver?query=${encodeURIComponent("내 주변 " + pick.name)}`, '_blank');
-            }}
-            disabled={!pick}
-            style={{ flex: 1, padding: "18px", borderRadius: 16, border: "2px solid #E5E7EB", background: "#fff", color: "#333", fontWeight: 800, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
-          >
-            {pick?.name || "메뉴"} 찾기
-          </button>
-          <button 
-            onClick={doPick} 
-            style={{ flex: 2, padding: "18px", borderRadius: 16, border: "none", background: "#000", color: "#fff", fontWeight: 800, fontSize: 16, cursor: "pointer", whiteSpace: "nowrap" }}
-          >
-            다른 메뉴 추천
-          </button>
-        </div>
-      </div>
-    );
-  };
 
   const AppMyPage = () => {
     const shiftMyMonth = (dir) => {
@@ -2627,11 +2661,16 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
       submit: submit,
       isSubmitting: isSubmitting
     }), 
-    menu: <AppMenu 
-      step={step} 
-      pick={pick} 
-      doPick={doPick} 
-      setStep={setStep} 
+    menu: <MenuRecommendation
+      step={step}
+      pick={pick}
+      doPick={doPick}
+      setStep={setStep}
+      userSubs={subs}
+      recAreas={recAreas}
+      recRestaurants={recRestaurants}
+      recLoading={recLoading}
+      onRefreshRecommendations={fetchRecommendations}
     />, 
     policy: <AppPolicy 
       setStep={setStep} 
@@ -2860,10 +2899,12 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
                 <button onClick={() => setDeleteId(null)} style={{ flex: 1, padding: "18px", borderRadius: 16, border: "2px solid #eee", background: "#fff", color: "#666", fontWeight: 700, cursor: "pointer" }}>아니오</button>
                 <button onClick={async () => { 
                   try {
+                    const targetSub = subs.find(it => it.id === deleteId);
                     await fetch(`${SUPABASE_URL}/rest/v1/settlements?id=eq.${deleteId}`, {
                       method: "DELETE",
                       headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
                     });
+                    if (targetSub?.image_url) deleteReceiptStorageFile(targetSub.image_url);
                     setSubs(p => p.filter(it => it.id !== deleteId)); 
                     setDeleteId(null); 
                     if(selectedSub?.id === deleteId) setStep("list");
