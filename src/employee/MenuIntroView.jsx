@@ -38,8 +38,8 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
       {/* Scrollable Body (식대 지원 정책과 동일 여백/카드 톤) */}
       <div style={{ flex: 1, overflowY: "auto", padding: "0 28px 40px" }}>
         {/* Hero Section */}
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 0 36px", marginLeft: -8, marginRight: -4 }}>
-          <div style={{ width: 118, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0 18px", marginLeft: -12, marginRight: -6 }}>
+          <div style={{ width: "clamp(134px, 36vw, 168px)", flexShrink: 0 }}>
             <img
               src="/menu_hero.png"
               alt="오늘 뭐 먹지? 잘먹이 캐릭터"
@@ -50,13 +50,13 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
               }}
             />
           </div>
-          <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ minWidth: 0, flex: 1, marginTop: 24 }}>
             <h1 style={{ fontSize: 20, fontWeight: 950, margin: "0 0 7px", color: "#000", letterSpacing: "-0.8px" }}>
               오늘 뭐 먹지?
             </h1>
             <p
               style={{
-                fontSize: "clamp(12px, 3.25vw, 14px)",
+                fontSize: "clamp(11.5px, 3.1vw, 14px)",
                 color: "#666",
                 fontWeight: 700,
                 lineHeight: 1.55,
@@ -223,13 +223,13 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
 
           {/* 제작 취지 안내 (카드 외부) */}
           <section style={{ paddingBottom: 8 }}>
-            <div style={{ background: "#FFF8E3", borderRadius: 24, padding: "20px 22px", display: "flex", gap: 14, border: "1.5px solid #FFEAB2" }}>
-              <span style={{ fontSize: 22, flexShrink: 0 }}>💛</span>
+            <div style={{ padding: "4px 6px", display: "flex", gap: 12, alignItems: "flex-start" }}>
+              <span style={{ fontSize: 20, flexShrink: 0, lineHeight: 1.3 }}>💛</span>
               <div>
                 <h3 style={{ fontSize: 14.5, fontWeight: 800, color: "#B87020", margin: "0 0 5px" }}>
                   일상의 작은 불편을 기술로 풀어요
                 </h3>
-                <p style={{ fontSize: 13, color: "#B87020", fontWeight: 600, lineHeight: 1.55, margin: 0, wordBreak: "keep-all" }}>
+                <p style={{ fontSize: 13, color: "#8C6D3F", fontWeight: 600, lineHeight: 1.55, margin: 0, wordBreak: "keep-all" }}>
                   임직원들의 매일 점심 고민과 번거로운 식대 정산을 해결하기 위해 ‘잘먹’을 직접 만들었고, 그렇게 모인 진짜 맛집 데이터를 함께 나눕니다.
                 </p>
               </div>
