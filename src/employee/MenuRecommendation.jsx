@@ -8,6 +8,7 @@ import {
   pickSmartRestaurant,
   getFoodEmoji
 } from "../recommendations";
+import MenuIntroView from "./MenuIntroView";
 
 const BG = "#FFFBF0";
 const INITIAL_VISIBLE_COUNT = 10;
@@ -42,6 +43,91 @@ const CloseIcon = ({ color = "#999", size = 20 }) => (
   </svg>
 );
 
+const ShareIcon = ({ color = "#111", size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="18" cy="5" r="3" />
+    <circle cx="6" cy="12" r="3" />
+    <circle cx="18" cy="19" r="3" />
+    <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+    <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+  </svg>
+);
+
+const HelpIcon = ({ color = "#111", size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="9.5" />
+    <path d="M9.3 9.3a2.8 2.8 0 0 1 5.3.9c0 1.9-2.6 2.5-2.6 4" />
+    <circle cx="12" cy="17.2" r="0.6" fill={color} />
+  </svg>
+);
+
+const LinkIcon = ({ color = "#999", size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </svg>
+);
+
+const CopyIcon = ({ color = "#fff", size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+const KakaoIcon = ({ color = "#191919", size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+    <path d="M12 3C6.477 3 2 6.463 2 10.736c0 2.752 1.825 5.165 4.58 6.535l-1.168 4.287a.35.35 0 0 0 .527.386l5.026-3.337c.34.035.685.054 1.035.054 5.523 0 10-3.463 10-7.735C22 6.463 17.523 3 12 3z" />
+  </svg>
+);
+
+const ListDocIcon = ({ color = "#111", size = 19 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+    <line x1="8" y1="13" x2="16" y2="13" />
+    <line x1="8" y1="17" x2="13" y2="17" />
+  </svg>
+);
+
+const DeviceShareIcon = ({ color = "#111", size = 19 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+    <polyline points="16 6 12 2 8 6" />
+    <line x1="12" y1="2" x2="12" y2="15" />
+  </svg>
+);
+
+const MailIcon = ({ color = "#F59E0B", size = 19 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="4" width="20" height="16" rx="2.5" />
+    <polyline points="22 6 12 13 2 6" />
+  </svg>
+);
+
+const KAKAO_JS_KEY = import.meta.env.VITE_KAKAO_JS_KEY || "";
+
+const loadKakaoSdk = () =>
+  new Promise((resolve, reject) => {
+    if (window.Kakao) {
+      resolve(window.Kakao);
+      return;
+    }
+    const existing = document.querySelector('script[data-kakao-sdk="true"]');
+    if (existing) {
+      existing.addEventListener("load", () => resolve(window.Kakao));
+      existing.addEventListener("error", reject);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js";
+    script.async = true;
+    script.dataset.kakaoSdk = "true";
+    script.onload = () => resolve(window.Kakao);
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+
 const openNaverMap = (storeName, area) => {
   if (!storeName) return;
   const query = area && area !== "전체" && !storeName.includes(area.split("·")[0])
@@ -58,14 +144,26 @@ export default function MenuRecommendation({
   recAreas = [],
   recRestaurants = [],
   recLoading = false,
-  onRefreshRecommendations
+  onRefreshRecommendations,
+  isPublicShare = false,
+  initialArea = null,
+  initialCategory = null
 }) {
   const [mode, setMode] = useState("restaurants"); // "restaurants" | "roulette"
   const [selectedArea, setSelectedArea] = useState("전체");
   const [areaInitialized, setAreaInitialized] = useState(false);
-  const [categoryFilter, setCategoryFilter] = useState("전체");
+  const [categoryFilter, setCategoryFilter] = useState(() => {
+    if (initialCategory && CLEAN_FILTERS.some((f) => f.key === initialCategory)) {
+      return initialCategory;
+    }
+    return "전체";
+  });
   const [isAreaPickerOpen, setIsAreaPickerOpen] = useState(false);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [isIntroOpen, setIsIntroOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [currentRec, setCurrentRec] = useState(null);
+  const [shareToast, setShareToast] = useState("");
   const filterKey = `${selectedArea}::${categoryFilter}`;
   const [visibleState, setVisibleState] = useState({
     key: filterKey,
@@ -77,6 +175,8 @@ export default function MenuRecommendation({
   const scrollContainerRef = useRef(null);
   const listItemRefs = useRef({});
   const pendingScrollIndexRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const copyTimerRef = useRef(null);
 
   useEffect(() => {
     const el = chipRefs.current[categoryFilter];
@@ -93,11 +193,29 @@ export default function MenuRecommendation({
 
   useEffect(() => {
     if (!areaInitialized && recAreas.length > 0) {
-      const defArea = detectDefaultArea(userSubs, recAreas);
-      setSelectedArea(defArea);
+      const areaSet = new Set(recAreas.map((a) => a.area));
+      if (initialArea && (initialArea === "전체" || areaSet.has(initialArea))) {
+        setSelectedArea(initialArea);
+      } else {
+        const defArea = detectDefaultArea(userSubs, recAreas);
+        setSelectedArea(defArea);
+      }
       setAreaInitialized(true);
     }
-  }, [recAreas, userSubs, areaInitialized]);
+  }, [recAreas, userSubs, areaInitialized, initialArea]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const showToast = (msg) => {
+    setShareToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setShareToast(""), 2400);
+  };
 
   const handleSelectArea = (area) => {
     pendingScrollIndexRef.current = null;
@@ -170,6 +288,160 @@ export default function MenuRecommendation({
   );
   const hasMore = visibleList.length < allRankedList.length;
 
+  const areaLabel = selectedArea === "전체" ? "전체" : selectedArea;
+  const activeFilterLabel = useMemo(
+    () => CLEAN_FILTERS.find((f) => f.key === categoryFilter)?.label || "전체",
+    [categoryFilter]
+  );
+
+  const shareUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (selectedArea) params.set("area", selectedArea);
+    if (categoryFilter && categoryFilter !== "전체") params.set("cat", categoryFilter);
+    return `${window.location.origin}/menu.html${params.toString() ? `?${params.toString()}` : ""}`;
+  }, [selectedArea, categoryFilter]);
+
+  const shareTitle = `오늘 뭐 먹지? · ${areaLabel} 인기 맛집`;
+  const shareDescription = `영수증으로 검증된 ${areaLabel === "전체" ? "인기" : `${areaLabel} 인기`} 맛집을 확인해 보세요!`;
+
+  const copyTextToClipboard = async (text) => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
+      setLinkCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setLinkCopied(false), 2000);
+      showToast("공유 링크가 복사되었습니다");
+    } else {
+      showToast("링크 복사에 실패했습니다");
+    }
+  };
+
+  const handleKakaoShare = async () => {
+    if (KAKAO_JS_KEY) {
+      try {
+        const Kakao = await loadKakaoSdk();
+        if (Kakao) {
+          if (!Kakao.isInitialized()) Kakao.init(KAKAO_JS_KEY);
+          Kakao.Share.sendDefault({
+            objectType: "feed",
+            content: {
+              title: shareTitle,
+              description: `${shareDescription} (식당 ${allRankedList.length}곳)`,
+              imageUrl: `${window.location.origin}/menu.webp`,
+              link: {
+                mobileWebUrl: shareUrl,
+                webUrl: shareUrl
+              }
+            },
+            buttons: [
+              {
+                title: "맛집 보러가기",
+                link: {
+                  mobileWebUrl: shareUrl,
+                  webUrl: shareUrl
+                }
+              }
+            ]
+          });
+          setIsShareModalOpen(false);
+          return;
+        }
+      } catch (e) {
+        console.warn("Kakao share fallback:", e);
+      }
+    }
+
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    if (isMobile && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: shareTitle, text: shareDescription, url: shareUrl });
+        setIsShareModalOpen(false);
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+
+    const ok = await copyTextToClipboard(`${shareTitle}\n${shareDescription}\n${shareUrl}`);
+    if (ok) {
+      setIsShareModalOpen(false);
+      showToast("링크 복사 완료! 카카오톡에 붙여넣어 공유하세요");
+    } else {
+      showToast("공유 복사에 실패했습니다");
+    }
+  };
+
+  const handleCopySummary = async () => {
+    const topFive = allRankedList.slice(0, 5);
+    const lines = [
+      `🍽️ ${shareTitle}${categoryFilter !== "전체" ? ` (${activeFilterLabel})` : ""}`,
+      ...topFive.map(
+        (item, i) =>
+          `${i + 1}. ${item.display_name} (${item.category}${item.avg_amount > 0 ? ` · 평균 ₩${item.avg_amount.toLocaleString()}` : ""}, ${item.visit_count}회)`
+      ),
+      "",
+      `전체 맛집 보기: ${shareUrl}`
+    ];
+    const ok = await copyTextToClipboard(lines.join("\n"));
+    if (ok) {
+      setIsShareModalOpen(false);
+      showToast("인기 맛집 목록이 복사되었습니다");
+    } else {
+      showToast("목록 복사에 실패했습니다");
+    }
+  };
+
+  const handleDeviceShare = async () => {
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: shareTitle, text: shareDescription, url: shareUrl });
+        setIsShareModalOpen(false);
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
+      setIsShareModalOpen(false);
+      showToast("공유 링크가 복사되었습니다");
+    } else {
+      showToast("링크 복사에 실패했습니다");
+    }
+  };
+
+  const handleEmailShare = () => {
+    const subject = encodeURIComponent(shareTitle);
+    const body = encodeURIComponent(`${shareDescription}\n\n${shareUrl}`);
+    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+    setIsShareModalOpen(false);
+  };
+
   useEffect(() => {
     const targetIdx = pendingScrollIndexRef.current;
     if (targetIdx === null) return;
@@ -204,17 +476,67 @@ export default function MenuRecommendation({
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", background: BG, height: "100%", overflow: "hidden", position: "relative" }}>
       {/* Top Bar (정산 내역과 동일) */}
-      <div style={{ padding: "24px 28px 12px", display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-        <button
-          onClick={() => {
-            setStep("home");
-            window.history.replaceState({}, "", window.location.pathname);
-          }}
-          style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}
-        >
-          <BackIcon />
-        </button>
-        <span style={{ fontWeight: 800, fontSize: 18, color: "#111" }}>오늘 뭐 먹지?</span>
+      <div style={{ padding: "24px 28px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: isPublicShare ? 10 : 16 }}>
+          {isPublicShare ? (
+            <img
+              src="/bi_zaleat.png"
+              alt="잘먹"
+              style={{ width: 28, height: 28, objectFit: "contain", display: "block" }}
+            />
+          ) : (
+            <button
+              onClick={() => {
+                setStep("home");
+                window.history.replaceState({}, "", window.location.pathname);
+              }}
+              style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}
+            >
+              <BackIcon />
+            </button>
+          )}
+          <span style={{ fontWeight: 800, fontSize: 18, color: "#111" }}>오늘 뭐 먹지?</span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setLinkCopied(false);
+              setIsShareModalOpen(true);
+            }}
+            title="공유하기"
+            aria-label="공유하기"
+            style={{
+              background: "none",
+              border: "none",
+              padding: 4,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center"
+            }}
+          >
+            <ShareIcon color="#111" size={20} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsIntroOpen(true)}
+            title="서비스 소개"
+            aria-label="서비스 소개"
+            style={{
+              background: "none",
+              border: "none",
+              padding: 4,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center"
+            }}
+          >
+            <HelpIcon color="#111" size={20} />
+          </button>
+        </div>
       </div>
 
       {/* Sub Header: Left Area Selector & Right Mode Toggle (정산 내역 월 선택 + 뷰 토글과 동일 구조) */}
@@ -731,6 +1053,375 @@ export default function MenuRecommendation({
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 공유하기 바텀시트 */}
+      {isShareModalOpen && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 1050, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+          <div
+            onClick={() => setIsShareModalOpen(false)}
+            style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)" }}
+          />
+          <div
+            style={{
+              position: "relative",
+              background: "#fff",
+              borderTopLeftRadius: 32,
+              borderTopRightRadius: 32,
+              padding: "12px 24px 28px",
+              paddingBottom: "calc(env(safe-area-inset-bottom, 16px) + 20px)",
+              display: "flex",
+              flexDirection: "column",
+              boxShadow: "0 -12px 40px rgba(0,0,0,0.14)"
+            }}
+          >
+            {/* Drag Handle */}
+            <div style={{ width: 40, height: 4, borderRadius: 99, background: "#E5E7EB", margin: "0 auto 14px" }} />
+
+            {/* Header */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 }}>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: "#B45309", letterSpacing: "0.08em", marginBottom: 4 }}>
+                  SHARE MENU
+                </div>
+                <h3 style={{ fontSize: 22, fontWeight: 900, color: "#111", margin: 0, letterSpacing: "-0.6px" }}>
+                  맛집 추천 공유하기
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="닫기"
+                onClick={() => setIsShareModalOpen(false)}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: "50%",
+                  background: "#F5F5F5",
+                  border: "none",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  flexShrink: 0
+                }}
+              >
+                <CloseIcon color="#777" size={16} />
+              </button>
+            </div>
+
+            {/* Preview Card */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: 14,
+                borderRadius: 20,
+                background: "#FAF9F5",
+                border: "1px solid #F0EFEA",
+                marginBottom: 14
+              }}
+            >
+              <div
+                style={{
+                  width: 62,
+                  height: 62,
+                  borderRadius: 14,
+                  background: "#FFF5D6",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: 4,
+                  flexShrink: 0,
+                  overflow: "hidden"
+                }}
+              >
+                <img
+                  src="/zaleat.png"
+                  alt="오늘 뭐 먹지"
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    display: "block"
+                  }}
+                />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      background: "#111",
+                      color: "#fff",
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: "3px 9px",
+                      borderRadius: 99
+                    }}
+                  >
+                    {areaLabel}
+                  </span>
+                  <span
+                    style={{
+                      background: "#fff",
+                      color: "#666",
+                      border: "1px solid #EAE9E3",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: "2px 9px",
+                      borderRadius: 99
+                    }}
+                  >
+                    {categoryFilter === "전체" ? "영수증 피셜" : activeFilterLabel}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 15,
+                    fontWeight: 900,
+                    color: "#111",
+                    letterSpacing: "-0.4px",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis"
+                  }}
+                >
+                  {shareTitle}
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#999", marginTop: 3 }}>
+                  식당 {allRankedList.length}곳 · 로그인 없이 바로 열람
+                </div>
+              </div>
+            </div>
+
+            {/* URL Copy Row */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                padding: "6px 6px 6px 14px",
+                borderRadius: 16,
+                background: "#FAF9F5",
+                border: "1px solid #ECEBE5",
+                marginBottom: 16
+              }}
+            >
+              <span style={{ display: "flex", flexShrink: 0 }}>
+                <LinkIcon color="#999" size={16} />
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: "#444",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis"
+                }}
+              >
+                {shareUrl}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "10px 14px",
+                  borderRadius: 12,
+                  border: "none",
+                  background: linkCopied ? "#16A34A" : "#111",
+                  color: "#fff",
+                  fontSize: 13,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                  transition: "background 0.2s"
+                }}
+              >
+                <CopyIcon color="#fff" size={14} />
+                <span>{linkCopied ? "복사됨" : "링크 복사"}</span>
+              </button>
+            </div>
+
+            {/* 4-Column Share Action Tiles */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+              <button
+                type="button"
+                onClick={handleKakaoShare}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "14px 4px 12px",
+                  borderRadius: 18,
+                  background: "#FAF9F5",
+                  border: "1px solid #F0EFEA",
+                  cursor: "pointer"
+                }}
+              >
+                <span
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    background: "#FEE500",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.05)"
+                  }}
+                >
+                  <KakaoIcon color="#191919" size={20} />
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#222" }}>카카오톡</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "14px 4px 12px",
+                  borderRadius: 18,
+                  background: "#FAF9F5",
+                  border: "1px solid #F0EFEA",
+                  cursor: "pointer"
+                }}
+              >
+                <span
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    background: "#fff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.05)"
+                  }}
+                >
+                  <ListDocIcon color="#111" size={19} />
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#222" }}>목록 복사</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDeviceShare}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "14px 4px 12px",
+                  borderRadius: 18,
+                  background: "#FAF9F5",
+                  border: "1px solid #F0EFEA",
+                  cursor: "pointer"
+                }}
+              >
+                <span
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    background: "#fff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.05)"
+                  }}
+                >
+                  <DeviceShareIcon color="#111" size={19} />
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#222" }}>기기 공유</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleEmailShare}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  padding: "14px 4px 12px",
+                  borderRadius: 18,
+                  background: "#FAF9F5",
+                  border: "1px solid #F0EFEA",
+                  cursor: "pointer"
+                }}
+              >
+                <span
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    background: "#fff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.05)"
+                  }}
+                >
+                  <MailIcon color="#F59E0B" size={19} />
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#222" }}>이메일</span>
+              </button>
+            </div>
+
+            <p style={{ margin: "16px 0 0", fontSize: 12, fontWeight: 600, color: "#999", textAlign: "center" }}>
+              공유된 링크를 열면 이 권역 맛집 추천으로 바로 이동합니다.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isIntroOpen && (
+        <MenuIntroView
+          onClose={() => setIsIntroOpen(false)}
+          recAreas={recAreas}
+          recRestaurants={recRestaurants}
+        />
+      )}
+
+      {shareToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "absolute",
+            left: "50%",
+            bottom: 28,
+            transform: "translateX(-50%)",
+            background: "rgba(17,17,17,0.92)",
+            color: "#fff",
+            padding: "11px 18px",
+            borderRadius: 999,
+            fontSize: 13,
+            fontWeight: 700,
+            whiteSpace: "nowrap",
+            zIndex: 1100,
+            boxShadow: "0 10px 24px rgba(0,0,0,0.18)",
+            pointerEvents: "none"
+          }}
+        >
+          {shareToast}
         </div>
       )}
     </div>

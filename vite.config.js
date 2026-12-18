@@ -13,6 +13,7 @@ export default defineConfig({
         main: 'index.html',
         employee: 'employee.html',
         admin: 'admin.html',
+        menu: 'menu.html',
       }
     }
   }
