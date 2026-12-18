@@ -188,28 +188,29 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                   cursor: "pointer"
                 }}
               >
-                <span style={{ fontSize: 19, lineHeight: 1.25, flexShrink: 0 }}>🏆</span>
-                <div style={{ minWidth: 0, flex: 1 }}>
+                <span style={{ fontSize: 26, lineHeight: 1.15, flexShrink: 0, width: 28, textAlign: "center" }}>🏆</span>
+                <div style={{ minWidth: 0, flex: 1, textAlign: "center" }}>
                   <p style={{ fontSize: 13.5, fontWeight: 800, color: "#9A5B13", margin: "0 0 3px", lineHeight: 1.4, wordBreak: "keep-all" }}>
-                    <SpacedText>요즘IT × Notion 로컬앱 자랑대회 본선 선정</SpacedText>
+                    <SpacedText>요즘IT × Notion 로컬앱 자랑대회 본선</SpacedText>
                   </p>
                   <p style={{ fontSize: 12.5, fontWeight: 600, color: "#7D6440", margin: 0, lineHeight: 1.5, wordBreak: "keep-all" }}>
-                    <SpacedText>54개 출품작 중 최종 4팀 선정 · 후기 보러가기</SpacedText>
+                    <SpacedText>54개 출품작 중 TOP 4 선정 · 후기 보러가기</SpacedText>
                   </p>
                 </div>
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#B8843B"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{ flexShrink: 0 }}
-                >
-                  <path d="M9 18l6-6-6-6" />
-                </svg>
+                <span style={{ width: 28, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#B8843B"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M9 18l6-6-6-6" />
+                  </svg>
+                </span>
               </a>
               <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.6, margin: "0 0 20px" }}>
                 다음정보시스템즈 임직원의 점심 식대 정산을 10초 만에 끝낼 수 있도록 만든 사내 복지 앱이에요. 매일 쌓이는 영수증이 자연스럽게 우리만의 맛집 지도가 됩니다.

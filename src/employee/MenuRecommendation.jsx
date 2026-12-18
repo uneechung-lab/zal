@@ -353,7 +353,7 @@ export default function MenuRecommendation({
             content: {
               title: shareTitle,
               description: `${shareDescription} (식당 ${allRankedList.length}곳)`,
-              imageUrl: `${window.location.origin}/menu_og.png`,
+              imageUrl: `${window.location.origin}/menu_og.png?v=2`,
               imageWidth: 1200,
               imageHeight: 630,
               link: {
