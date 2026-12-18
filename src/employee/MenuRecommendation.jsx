@@ -9,6 +9,7 @@ import {
   getFoodEmoji
 } from "../recommendations";
 import MenuIntroView from "./MenuIntroView";
+import SpacedText from "../SpacedText";
 
 const BG = "#FFFBF0";
 const INITIAL_VISIBLE_COUNT = 10;
@@ -556,7 +557,7 @@ export default function MenuRecommendation({
             }}
           >
             <span style={{ fontSize: 18, fontWeight: 900, color: "#111", letterSpacing: "-0.4px" }}>
-              {selectedArea}
+              <SpacedText>{selectedArea}</SpacedText>
             </span>
             {recAreas.length > 0 && <ChevronDownIcon color="#666" size={16} />}
           </button>
@@ -757,7 +758,7 @@ export default function MenuRecommendation({
                 <div style={{ background: "#fff", borderRadius: 28, padding: "24px", boxShadow: "0 10px 30px rgba(0,0,0,0.03)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
                     <p style={{ margin: 0, fontSize: 12, color: "#bbb", fontWeight: 700 }}>
-                      오늘의 추천 · {currentRec.category}
+                      <SpacedText>{`오늘의 추천 · ${currentRec.category}`}</SpacedText>
                     </p>
                     <span
                       style={{
@@ -769,9 +770,11 @@ export default function MenuRecommendation({
                         borderRadius: 20
                       }}
                     >
-                      {currentRec.unique_visitors >= 2
-                        ? `직원 ${currentRec.unique_visitors}명 · ${currentRec.visit_count}회`
-                        : `단골 ${currentRec.visit_count}회`}
+                      <SpacedText>
+                        {currentRec.unique_visitors >= 2
+                          ? `직원 ${currentRec.unique_visitors}명 · ${currentRec.visit_count}회`
+                          : `단골 ${currentRec.visit_count}회`}
+                      </SpacedText>
                     </span>
                   </div>
 
@@ -782,7 +785,9 @@ export default function MenuRecommendation({
 
                     <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, marginBottom: 8 }}>
                       <span style={{ fontSize: 14, fontWeight: 700, color: "#888" }}>
-                        {currentRec.avg_amount > 0 ? `평균 ₩${currentRec.avg_amount.toLocaleString()}` : currentRec.store_area}
+                        <SpacedText>
+                          {currentRec.avg_amount > 0 ? `평균 ₩${currentRec.avg_amount.toLocaleString()}` : currentRec.store_area}
+                        </SpacedText>
                       </span>
                       {currentRec.recent_90d_count >= 2 && (
                         <span style={{ background: "#E2F5EC", color: "#16a34a", fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 20 }}>
@@ -849,9 +854,11 @@ export default function MenuRecommendation({
                   <>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 4px 0" }}>
                       <span style={{ fontSize: 14, fontWeight: 900, color: "#111" }}>
-                        {visibleCount > INITIAL_VISIBLE_COUNT
-                          ? `${selectedArea === "전체" ? "전체" : selectedArea} 전체 식당 (${visibleList.length}/${allRankedList.length})`
-                          : `${selectedArea === "전체" ? "전체" : selectedArea} 인기 TOP ${visibleList.length}`}
+                        <SpacedText>
+                          {visibleCount > INITIAL_VISIBLE_COUNT
+                            ? `${selectedArea === "전체" ? "전체" : selectedArea} 전체 식당 (${visibleList.length}/${allRankedList.length})`
+                            : `${selectedArea === "전체" ? "전체" : selectedArea} 인기 TOP ${visibleList.length}`}
+                        </SpacedText>
                       </span>
                       <span style={{ fontSize: 12, fontWeight: 700, color: "#bbb" }}>
                         클릭 시 지도 이동
@@ -895,9 +902,9 @@ export default function MenuRecommendation({
                             </span>
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <p style={{ margin: "0 0 4px", fontSize: 12, color: "#bbb", fontWeight: 700 }}>
-                                {selectedArea === "전체" && item.store_area ? `${item.store_area} · ` : ""}
-                                {item.category}
-                                {item.avg_amount > 0 ? ` · 평균 ₩${item.avg_amount.toLocaleString()}` : ""}
+                                <SpacedText>
+                                  {`${selectedArea === "전체" && item.store_area ? `${item.store_area} · ` : ""}${item.category}${item.avg_amount > 0 ? ` · 평균 ₩${item.avg_amount.toLocaleString()}` : ""}`}
+                                </SpacedText>
                               </p>
                               <h4
                                 style={{
@@ -1043,7 +1050,7 @@ export default function MenuRecommendation({
                         width: "100%"
                       }}
                     >
-                      {opt.label}
+                      <SpacedText>{opt.label}</SpacedText>
                     </div>
                     <div style={{ fontSize: 12, color: active ? "rgba(255,255,255,0.65)" : "#999", fontWeight: 600, marginTop: 3 }}>
                       {opt.meta}
@@ -1160,7 +1167,7 @@ export default function MenuRecommendation({
                       borderRadius: 99
                     }}
                   >
-                    {areaLabel}
+                    <SpacedText>{areaLabel}</SpacedText>
                   </span>
                   <span
                     style={{
@@ -1173,7 +1180,7 @@ export default function MenuRecommendation({
                       borderRadius: 99
                     }}
                   >
-                    {categoryFilter === "전체" ? "영수증 피셜" : activeFilterLabel}
+                    <SpacedText>{categoryFilter === "전체" ? "영수증 피셜" : activeFilterLabel}</SpacedText>
                   </span>
                 </div>
                 <div
@@ -1187,10 +1194,10 @@ export default function MenuRecommendation({
                     textOverflow: "ellipsis"
                   }}
                 >
-                  {shareTitle}
+                  <SpacedText>{shareTitle}</SpacedText>
                 </div>
                 <div style={{ fontSize: 12, fontWeight: 600, color: "#999", marginTop: 3 }}>
-                  식당 {allRankedList.length}곳 · 로그인 없이 바로 열람
+                  <SpacedText>{`식당 ${allRankedList.length}곳 · 로그인 없이 바로 열람`}</SpacedText>
                 </div>
               </div>
             </div>

@@ -1,3 +1,5 @@
+import SpacedText from "../SpacedText";
+
 const BG = "#FFFBF0";
 
 const BackIcon = ({ color = "#111", size = 24 }) => (
@@ -99,8 +101,12 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                   <div key={i} style={{ display: "flex", gap: 18, alignItems: "flex-start" }}>
                     <div style={{ fontSize: 26, lineHeight: 1.2, flexShrink: 0 }}>{item.icon}</div>
                     <div>
-                      <p style={{ fontSize: 16.5, fontWeight: 900, margin: "0 0 4px", color: "#111" }}>{item.t}</p>
-                      <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.55, margin: 0 }}>{item.d}</p>
+                      <p style={{ fontSize: 16.5, fontWeight: 900, margin: "0 0 4px", color: "#111" }}>
+                        <SpacedText>{item.t}</SpacedText>
+                      </p>
+                      <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.55, margin: 0 }}>
+                        <SpacedText>{item.d}</SpacedText>
+                      </p>
                     </div>
                   </div>
                 ))}
@@ -150,7 +156,9 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                 ].map((rule, idx) => (
                   <div key={idx} style={{ background: "#F9F9F9", borderRadius: 16, padding: "14px 18px", display: "flex", alignItems: "center", gap: 12 }}>
                     <span style={{ fontSize: 17, flexShrink: 0 }}>{rule.icon}</span>
-                    <span style={{ fontSize: 14, color: "#444", fontWeight: 700, lineHeight: 1.45 }}>{rule.text}</span>
+                    <span style={{ fontSize: 14, color: "#444", fontWeight: 700, lineHeight: 1.45 }}>
+                      <SpacedText>{rule.text}</SpacedText>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -160,7 +168,9 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
           {/* 섹션 3: 잘먹(ZAL) 서비스 소개 */}
           <section>
             <div style={{ background: "#fff", borderRadius: 32, padding: "30px 28px", boxShadow: "0 10px 40px rgba(0,0,0,0.03)" }}>
-              <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", margin: "0 0 10px" }}>&quot;ZAL:잘먹&quot;은 어떤 앱인가요?</h2>
+              <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", margin: "0 0 10px" }}>
+                <SpacedText>{`"ZAL:잘먹"은 어떤 앱인가요?`}</SpacedText>
+              </h2>
               <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.6, margin: "0 0 22px" }}>
                 다음정보시스템즈 임직원의 점심 식대 정산을 10초 만에 끝낼 수 있도록 만든 사내 복지 앱이에요. 매일 쌓이는 영수증이 자연스럽게 우리만의 맛집 지도가 됩니다.
               </p>
@@ -275,7 +285,7 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
           target="_blank"
           rel="noopener noreferrer"
           style={{
-            flex: 1,
+            flex: 1.35,
             padding: "16px 12px",
             borderRadius: 16,
             border: "none",
@@ -288,7 +298,7 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
             whiteSpace: "nowrap"
           }}
         >
-          프로젝트 문의
+          <SpacedText>프로젝트 · 협업 문의</SpacedText>
         </a>
       </div>
     </div>
