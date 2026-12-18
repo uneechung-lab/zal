@@ -200,6 +200,46 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                   </div>
                 ))}
               </div>
+              <a
+                href="https://yozm.wishket.com/magazine/detail/3995/#:~:text=2.%20%EC%9E%98%EB%A8%B9%EC%9D%B4%20%C2%B7%20%EC%A0%95%EC%9C%A4%ED%9D%AC%20%EB%8B%98"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  marginTop: 14,
+                  background: "#FFFBF0",
+                  border: "1.5px solid #F5E6C4",
+                  borderRadius: 20,
+                  padding: "14px 16px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 11,
+                  textDecoration: "none",
+                  cursor: "pointer"
+                }}
+              >
+                <span style={{ fontSize: 19, lineHeight: 1.25, flexShrink: 0 }}>🏆</span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <p style={{ fontSize: 13.5, fontWeight: 800, color: "#9A5B13", margin: "0 0 3px", lineHeight: 1.4, wordBreak: "keep-all" }}>
+                    <SpacedText>요즘IT × Notion 로컬앱 자랑대회 본선 선정</SpacedText>
+                  </p>
+                  <p style={{ fontSize: 12.5, fontWeight: 600, color: "#7D6440", margin: 0, lineHeight: 1.5, wordBreak: "keep-all" }}>
+                    <SpacedText>54개 출품작 중 최종 4팀 선정 · 후기 보러가기</SpacedText>
+                  </p>
+                </div>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#B8843B"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ flexShrink: 0 }}
+                >
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
+              </a>
             </div>
           </section>
 
