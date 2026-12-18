@@ -168,44 +168,15 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
           {/* 섹션 3: 잘먹(ZAL) 서비스 소개 */}
           <section>
             <div style={{ background: "#fff", borderRadius: 32, padding: "30px 28px", boxShadow: "0 10px 40px rgba(0,0,0,0.03)" }}>
-              <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", margin: "0 0 10px" }}>
+              <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", margin: "0 0 14px" }}>
                 <SpacedText>{`"ZAL:잘먹"은 어떤 앱인가요?`}</SpacedText>
               </h2>
-              <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.6, margin: "0 0 22px" }}>
-                다음정보시스템즈 임직원의 점심 식대 정산을 10초 만에 끝낼 수 있도록 만든 사내 복지 앱이에요. 매일 쌓이는 영수증이 자연스럽게 우리만의 맛집 지도가 됩니다.
-              </p>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                {[
-                  { icon: "✨", t: "10초 AI 정산", d: "영수증 자동 분석" },
-                  { icon: "📊", t: "실시간 현황", d: "월별 식대 한눈에" },
-                  { icon: "📍", t: "권역별 맛집", d: "동료 검증 리스트" },
-                  { icon: "🗺️", t: "지도 연동", d: "원클릭 길찾기" }
-                ].map((item, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      background: "#F9F9F9",
-                      padding: "18px 14px",
-                      borderRadius: 24,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      textAlign: "center",
-                      gap: 6
-                    }}
-                  >
-                    <span style={{ fontSize: 24 }}>{item.icon}</span>
-                    <span style={{ fontSize: 14.5, fontWeight: 800, color: "#111" }}>{item.t}</span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "#888" }}>{item.d}</span>
-                  </div>
-                ))}
-              </div>
               <a
-                href="https://yozm.wishket.com/magazine/detail/3995/#:~:text=2.%20%EC%9E%98%EB%A8%B9%EC%9D%B4%20%C2%B7%20%EC%A0%95%EC%9C%A4%ED%9D%AC%20%EB%8B%98"
+                href="https://yozm.wishket.com/magazine/detail/3995/#:~:text=%EC%A0%95%EC%9C%A4%ED%9D%AC%20%EB%8B%98%20%3C%EC%B6%9C%EC%B2%98%3A%20%EC%9A%94%EC%A6%98IT%3E"
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
-                  marginTop: 14,
+                  marginBottom: 16,
                   background: "#FFFBF0",
                   border: "1.5px solid #F5E6C4",
                   borderRadius: 20,
@@ -240,6 +211,35 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                   <path d="M9 18l6-6-6-6" />
                 </svg>
               </a>
+              <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.6, margin: "0 0 20px" }}>
+                다음정보시스템즈 임직원의 점심 식대 정산을 10초 만에 끝낼 수 있도록 만든 사내 복지 앱이에요. 매일 쌓이는 영수증이 자연스럽게 우리만의 맛집 지도가 됩니다.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                {[
+                  { icon: "✨", t: "10초 AI 정산", d: "영수증 자동 분석" },
+                  { icon: "📊", t: "실시간 현황", d: "월별 식대 한눈에" },
+                  { icon: "📍", t: "권역별 맛집", d: "동료 검증 리스트" },
+                  { icon: "🗺️", t: "지도 연동", d: "원클릭 길찾기" }
+                ].map((item, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      background: "#F9F9F9",
+                      padding: "18px 14px",
+                      borderRadius: 24,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      textAlign: "center",
+                      gap: 6
+                    }}
+                  >
+                    <span style={{ fontSize: 24 }}>{item.icon}</span>
+                    <span style={{ fontSize: 14.5, fontWeight: 800, color: "#111" }}>{item.t}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: "#888" }}>{item.d}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
 
