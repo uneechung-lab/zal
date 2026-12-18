@@ -2,6 +2,17 @@
 // 「오늘 뭐 먹지? v2」 직원 영수증 기반 권역별 맛집 추천 및 정제 모듈
 
 export const SELECTED_AREA_STORAGE_KEY = "zal_menu_selected_area";
+export const MENU_UPGRADE_POPUP_STORAGE_KEY = "zal_popup_menu_v2_1218_dismissed";
+
+/**
+ * 「오늘 뭐 먹지?」 업그레이드 공지 팝업 노출 기간(2026.12.18 ~ 2026.12.31) 여부 판별
+ */
+export function isMenuUpgradePopupActive(now = new Date()) {
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  return y === 2026 && m === 12 && d >= 18;
+}
 
 export const FILTER_CATEGORIES = [
   { key: "전체", label: "전체" },
@@ -10,7 +21,7 @@ export const FILTER_CATEGORIES = [
   { key: "중식", label: "중식" },
   { key: "양식", label: "양식·버거" },
   { key: "분식", label: "분식" },
-  { key: "가볍게", label: "카페·베이커리" },
+  { key: "가볍게", label: "베이커리" },
   { key: "under12k", label: "₩12,000 이하" }
 ];
 
@@ -82,6 +93,9 @@ export function normalizeMealCategory(rawCategory, storeName = "") {
   if (EXCLUDED_CATEGORIES.has(c)) return null;
   if (EXCLUDED_STORE_PATTERNS.some(re => re.test(s))) return null;
 
+  // 상호명 기준 명확한 카테고리 보정 (OCR 오분류 방지)
+  if (/밀피유/.test(s)) return "양식";
+
   if (c === "한식" || c === "일반한식" || c === "샤브샤브") return "한식";
   if (c === "일식" || c === "돈까스") return "일식";
   if (c === "중식") return "중식";
@@ -123,7 +137,7 @@ export function getFoodEmoji(storeName = "", category = "") {
   const s = String(storeName || "");
   if (/칼국수|수제비|국수|라면|라멘|우동|소바|냉면|쌀국수|멘츠루|짜장|짬뽕/.test(s)) return "🍜";
   if (/초밥|스시|회/.test(s)) return "🍣";
-  if (/돈까스|돈카츠|카츠|가츠|기소야|백소정|코코이찌방야|카레/.test(s)) return "🍱";
+  if (/돈까스|돈카츠|카츠|가츠|밀피유|기소야|백소정|코코이찌방야|카레/.test(s)) return "🍱";
   if (/버거|패티|맥도날드|롯데리아|버거킹/.test(s)) return "🍔";
   if (/샐러드|샐러디|포케|보울|다이어트|프로티너|프레퍼스|르베지왕/.test(s)) return "🥗";
   if (/피자|파스타/.test(s)) return "🍝";
@@ -401,6 +415,66 @@ export function getRankedRestaurants({
 
   scored.sort((a, b) => b.score - a.score || b.visit_count - a.visit_count);
   return scored;
+}
+
+/**
+ * 선택한 권역·필터에 해당하는 전체 식당 목록을 인기순으로 반환
+ * - 상위권은 추천 검증 풀(getRankedRestaurants) 순서를 유지하고,
+ *   그 아래로 해당 권역의 나머지 식당을 종합 점수순으로 이어서 노출
+ */
+export function getAllRankedRestaurants({
+  restaurants,
+  areaInfoMap,
+  selectedArea,
+  categoryFilter = "전체"
+}) {
+  const areaInfo = selectedArea && selectedArea !== "전체" ? areaInfoMap[selectedArea] : null;
+  const isLargeHub = !areaInfo || areaInfo.activeUsers >= 4;
+
+  const primary = getRankedRestaurants({
+    restaurants,
+    areaInfoMap,
+    selectedArea,
+    categoryFilter
+  });
+
+  const primaryKeys = new Set(primary.map(r => `${r.store_area}::${r.store_key}`));
+
+  const rest = restaurants
+    .filter(r => {
+      if (selectedArea && selectedArea !== "전체" && r.store_area !== selectedArea) {
+        return false;
+      }
+      if (categoryFilter === "under12k") {
+        if (!(r.avg_amount > 0 && r.avg_amount <= 12000)) return false;
+      } else if (categoryFilter && categoryFilter !== "전체") {
+        if (r.category !== categoryFilter) return false;
+      }
+      return !primaryKeys.has(`${r.store_area}::${r.store_key}`);
+    })
+    .map(r => {
+      const score = (r.unique_visitors * 4) + (r.recent_90d_count * 2) + r.visit_count;
+      return {
+        ...r,
+        score,
+        isSmallHub: !isLargeHub
+      };
+    });
+
+  rest.sort((a, b) => {
+    if (categoryFilter === "전체") {
+      const aLight = a.category === "가볍게" ? 1 : 0;
+      const bLight = b.category === "가볍게" ? 1 : 0;
+      if (aLight !== bLight) return aLight - bLight;
+    }
+    return (
+      b.score - a.score ||
+      b.visit_count - a.visit_count ||
+      String(b.last_visited || "").localeCompare(String(a.last_visited || ""))
+    );
+  });
+
+  return [...primary, ...rest];
 }
 
 /**

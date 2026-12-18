@@ -3,12 +3,15 @@ import {
   SELECTED_AREA_STORAGE_KEY,
   detectDefaultArea,
   getRankedRestaurants,
+  getAllRankedRestaurants,
   getRecentUserStoreKeys,
   pickSmartRestaurant,
   getFoodEmoji
 } from "../recommendations";
 
 const BG = "#FFFBF0";
+const INITIAL_VISIBLE_COUNT = 10;
+const LOAD_MORE_STEP = 5;
 
 const CLEAN_FILTERS = [
   { key: "전체", label: "전체" },
@@ -17,7 +20,7 @@ const CLEAN_FILTERS = [
   { key: "중식", label: "중식" },
   { key: "양식", label: "양식" },
   { key: "분식", label: "분식" },
-  { key: "가볍게", label: "카페·빵" },
+  { key: "가볍게", label: "베이커리" },
   { key: "under12k", label: "1.2만 이하" }
 ];
 
@@ -63,8 +66,17 @@ export default function MenuRecommendation({
   const [categoryFilter, setCategoryFilter] = useState("전체");
   const [isAreaPickerOpen, setIsAreaPickerOpen] = useState(false);
   const [currentRec, setCurrentRec] = useState(null);
+  const filterKey = `${selectedArea}::${categoryFilter}`;
+  const [visibleState, setVisibleState] = useState({
+    key: filterKey,
+    count: INITIAL_VISIBLE_COUNT
+  });
+  const visibleCount = visibleState.key === filterKey ? visibleState.count : INITIAL_VISIBLE_COUNT;
   const filterStripRef = useRef(null);
   const chipRefs = useRef({});
+  const scrollContainerRef = useRef(null);
+  const listItemRefs = useRef({});
+  const pendingScrollIndexRef = useRef(null);
 
   useEffect(() => {
     const el = chipRefs.current[categoryFilter];
@@ -88,17 +100,45 @@ export default function MenuRecommendation({
   }, [recAreas, userSubs, areaInitialized]);
 
   const handleSelectArea = (area) => {
+    pendingScrollIndexRef.current = null;
     setSelectedArea(area);
     setIsAreaPickerOpen(false);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
     try {
       localStorage.setItem(SELECTED_AREA_STORAGE_KEY, area);
     } catch {}
   };
 
+  const handleSelectCategory = (key) => {
+    pendingScrollIndexRef.current = null;
+    setCategoryFilter(key);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  };
+
+  useEffect(() => {
+    pendingScrollIndexRef.current = null;
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [selectedArea, categoryFilter]);
+
   const recentKeys = useMemo(() => getRecentUserStoreKeys(userSubs, 7), [userSubs]);
 
   const rankedList = useMemo(() => {
     return getRankedRestaurants({
+      restaurants: recRestaurants,
+      areaInfoMap,
+      selectedArea,
+      categoryFilter
+    });
+  }, [recRestaurants, areaInfoMap, selectedArea, categoryFilter]);
+
+  const allRankedList = useMemo(() => {
+    return getAllRankedRestaurants({
       restaurants: recRestaurants,
       areaInfoMap,
       selectedArea,
@@ -124,7 +164,42 @@ export default function MenuRecommendation({
     );
   };
 
-  const topList = useMemo(() => rankedList.slice(0, 10), [rankedList]);
+  const visibleList = useMemo(
+    () => allRankedList.slice(0, visibleCount),
+    [allRankedList, visibleCount]
+  );
+  const hasMore = visibleList.length < allRankedList.length;
+
+  useEffect(() => {
+    const targetIdx = pendingScrollIndexRef.current;
+    if (targetIdx === null) return;
+    pendingScrollIndexRef.current = null;
+
+    const rafId = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const firstNewEl = listItemRefs.current[targetIdx];
+      if (!container || !firstNewEl) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const itemRect = firstNewEl.getBoundingClientRect();
+      const targetTop = container.scrollTop + (itemRect.top - containerRect.top) - 16;
+      container.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: "smooth"
+      });
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, [visibleList.length]);
+
+  const handleLoadMore = (e) => {
+    e.currentTarget.blur();
+    pendingScrollIndexRef.current = visibleList.length;
+    setVisibleState((prev) => ({
+      key: filterKey,
+      count: (prev.key === filterKey ? prev.count : INITIAL_VISIBLE_COUNT) + LOAD_MORE_STEP
+    }));
+  };
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", background: BG, height: "100%", overflow: "hidden", position: "relative" }}>
@@ -290,7 +365,7 @@ export default function MenuRecommendation({
                     if (node) chipRefs.current[f.key] = node;
                   }}
                   type="button"
-                  onClick={() => setCategoryFilter(f.key)}
+                  onClick={() => handleSelectCategory(f.key)}
                   style={{
                     flexShrink: 0,
                     background: active ? "#000" : "#fff",
@@ -312,7 +387,7 @@ export default function MenuRecommendation({
           </div>
 
           {/* Scrollable Content (정산 내역 카드 리스트와 동일 여백/라운드/섀도우) */}
-          <div style={{ flex: 1, overflowY: "auto", padding: "12px 28px 100px" }}>
+          <div ref={scrollContainerRef} style={{ flex: 1, overflowY: "auto", overflowAnchor: "none", padding: "12px 28px 100px" }}>
             {recLoading && recRestaurants.length === 0 ? (
               <div style={{ background: "#fff", borderRadius: 28, padding: "48px 24px", textAlign: "center", boxShadow: "0 10px 30px rgba(0,0,0,0.03)" }}>
                 <p style={{ margin: 0, fontSize: 14, color: "#999", fontWeight: 700 }}>
@@ -348,7 +423,7 @@ export default function MenuRecommendation({
                 </p>
                 <button
                   type="button"
-                  onClick={() => setCategoryFilter("전체")}
+                  onClick={() => handleSelectCategory("전체")}
                   style={{ padding: "12px 22px", borderRadius: 16, border: "none", background: "#000", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer" }}
                 >
                   전체 보기
@@ -447,12 +522,14 @@ export default function MenuRecommendation({
                   </div>
                 </div>
 
-                {/* 인기 TOP 10 헤더 */}
-                {topList.length > 0 && (
+                {/* 인기 TOP 10 / 권역 전체 식당 리스트 */}
+                {visibleList.length > 0 && (
                   <>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 4px 0" }}>
                       <span style={{ fontSize: 14, fontWeight: 900, color: "#111" }}>
-                        {selectedArea === "전체" ? "전체" : selectedArea} 인기 TOP {topList.length}
+                        {visibleCount > INITIAL_VISIBLE_COUNT
+                          ? `${selectedArea === "전체" ? "전체" : selectedArea} 전체 식당 (${visibleList.length}/${allRankedList.length})`
+                          : `${selectedArea === "전체" ? "전체" : selectedArea} 인기 TOP ${visibleList.length}`}
                       </span>
                       <span style={{ fontSize: 12, fontWeight: 700, color: "#bbb" }}>
                         클릭 시 지도 이동
@@ -461,9 +538,13 @@ export default function MenuRecommendation({
 
                     {/* 정산 내역 카드와 동일한 개별 화이트 카드 리스트 */}
                     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                      {topList.map((item, idx) => (
+                      {visibleList.map((item, idx) => (
                         <div
                           key={`${item.store_area}-${item.store_key}`}
+                          ref={(node) => {
+                            if (node) listItemRefs.current[idx] = node;
+                            else delete listItemRefs.current[idx];
+                          }}
                           onClick={() => openNaverMap(item.display_name, item.store_area)}
                           style={{
                             background: "#fff",
@@ -483,7 +564,7 @@ export default function MenuRecommendation({
                                 fontSize: 15,
                                 fontWeight: 900,
                                 color: idx < 3 ? "#111" : "#ccc",
-                                width: 18,
+                                minWidth: 24,
                                 textAlign: "center",
                                 flexShrink: 0
                               }}
@@ -525,6 +606,35 @@ export default function MenuRecommendation({
                           </div>
                         </div>
                       ))}
+
+                      {hasMore && (
+                        <button
+                          type="button"
+                          onClick={handleLoadMore}
+                          style={{
+                            width: "100%",
+                            padding: "16px",
+                            borderRadius: 20,
+                            border: "1.5px solid #eee",
+                            background: "#fff",
+                            color: "#111",
+                            fontSize: 14,
+                            fontWeight: 800,
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 6,
+                            boxShadow: "0 10px 30px rgba(0,0,0,0.03)"
+                          }}
+                        >
+                          <span>더보기</span>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: "#999" }}>
+                            ({visibleList.length}/{allRankedList.length})
+                          </span>
+                          <ChevronDownIcon color="#666" size={15} />
+                        </button>
+                      )}
                     </div>
                   </>
                 )}

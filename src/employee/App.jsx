@@ -34,7 +34,9 @@ import {
   cleanAndMergeRestaurants,
   buildActiveAreas,
   normalizeAreaName,
-  normalizeStoreKey
+  normalizeStoreKey,
+  MENU_UPGRADE_POPUP_STORAGE_KEY,
+  isMenuUpgradePopupActive
 } from "../recommendations";
 import MenuRecommendation from "./MenuRecommendation";
 
@@ -662,6 +664,37 @@ export default function App() {
       localStorage.setItem(NEW_YEAR_2027_POPUP_STORAGE_KEY, "true");
     } catch {}
     setIsNewYearPopupOpen(false);
+  };
+  const [isMenuUpgradePopupOpen, setIsMenuUpgradePopupOpen] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("previewPopup") === "menu") return true;
+      if (params.get("previewPopup") === "2027") return false;
+      if (!isMenuUpgradePopupActive()) return false;
+      return localStorage.getItem(MENU_UPGRADE_POPUP_STORAGE_KEY) !== "true";
+    } catch {
+      return isMenuUpgradePopupActive();
+    }
+  });
+  const [dontShowMenuPopupAgain, setDontShowMenuPopupAgain] = useState(true);
+  const closeMenuUpgradePopup = () => {
+    if (dontShowMenuPopupAgain) {
+      try {
+        localStorage.setItem(MENU_UPGRADE_POPUP_STORAGE_KEY, "true");
+      } catch {}
+    }
+    setIsMenuUpgradePopupOpen(false);
+  };
+  const handleGoToMenuFromPopup = () => {
+    if (dontShowMenuPopupAgain) {
+      try {
+        localStorage.setItem(MENU_UPGRADE_POPUP_STORAGE_KEY, "true");
+      } catch {}
+    }
+    setIsMenuUpgradePopupOpen(false);
+    doPick();
+    if (!recLoaded && !recLoading) fetchRecommendations();
+    setStep("menu");
   };
   const [newPassword, setNewPassword] = useState("");
 
@@ -2997,6 +3030,149 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
                 >
                   닫기
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {isMenuUpgradePopupOpen && !isNewYearPopupOpen && user && step === "home" && !isResetPasswordOpen && (
+          <div
+            onClick={closeMenuUpgradePopup}
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(0,0,0,0.62)",
+              backdropFilter: "blur(3px)",
+              zIndex: 10500,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 24
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: 360,
+                display: "flex",
+                flexDirection: "column"
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "0 4px 10px"
+                }}
+              >
+                <label
+                  style={{
+                    position: "relative",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 7,
+                    cursor: "pointer",
+                    userSelect: "none",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: "rgba(255,255,255,0.92)"
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={dontShowMenuPopupAgain}
+                    onChange={(e) => setDontShowMenuPopupAgain(e.target.checked)}
+                    style={{ position: "absolute", opacity: 0, width: 1, height: 1, pointerEvents: "none" }}
+                  />
+                  <span
+                    style={{
+                      width: 16,
+                      height: 16,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      transition: "0.15s"
+                    }}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke={dontShowMenuPopupAgain ? "#fff" : "rgba(255,255,255,0.35)"}
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  </span>
+                  <span>다시 보지 않기</span>
+                </label>
+                <button
+                  type="button"
+                  aria-label="닫기"
+                  onClick={closeMenuUpgradePopup}
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: "50%",
+                    background: "#000",
+                    border: "none",
+                    padding: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer"
+                  }}
+                >
+                  <Icon.Close color="#fff" size={15} />
+                </button>
+              </div>
+              <div
+                style={{
+                  width: "100%",
+                  background: "#F3EFE6",
+                  borderRadius: 28,
+                  overflow: "hidden",
+                  boxShadow: "0 24px 48px rgba(0,0,0,0.28)"
+                }}
+              >
+                <img
+                  src="/menu.webp"
+                  alt="별점보다 확실한 영수증 피셜 찐맛집 - 오늘 뭐 먹지? 업그레이드 안내"
+                  onClick={handleGoToMenuFromPopup}
+                  style={{
+                    width: "100%",
+                    height: "auto",
+                    maxHeight: "66vh",
+                    objectFit: "contain",
+                    display: "block",
+                    background: "#F3EFE6",
+                    cursor: "pointer"
+                  }}
+                />
+                <div style={{ padding: "12px 16px 16px", background: "#fff" }}>
+                  <button
+                    type="button"
+                    onClick={handleGoToMenuFromPopup}
+                    style={{
+                      width: "100%",
+                      padding: "15px 16px",
+                      borderRadius: 16,
+                      border: "none",
+                      background: "#000",
+                      color: "#fff",
+                      fontSize: 15,
+                      fontWeight: 800,
+                      cursor: "pointer"
+                    }}
+                  >
+                    오늘 뭐 먹지 바로가기
+                  </button>
+                </div>
               </div>
             </div>
           </div>
