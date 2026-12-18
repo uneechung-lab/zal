@@ -54,11 +54,11 @@ const ShareIcon = ({ color = "#111", size = 15 }) => (
   </svg>
 );
 
-const HelpIcon = ({ color = "#111", size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="9.5" />
+const HelpIcon = ({ color = "#111", size = 22 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10" />
     <path d="M9.3 9.3a2.8 2.8 0 0 1 5.3.9c0 1.9-2.6 2.5-2.6 4" />
-    <circle cx="12" cy="17.2" r="0.6" fill={color} />
+    <circle cx="12" cy="17.3" r="0.65" fill={color} />
   </svg>
 );
 
@@ -537,7 +537,7 @@ export default function MenuRecommendation({
               justifyContent: "center"
             }}
           >
-            <HelpIcon color="#111" size={20} />
+            <HelpIcon color="#111" size={22} />
           </button>
         </div>
       </div>

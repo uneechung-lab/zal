@@ -176,41 +176,23 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
-                  marginBottom: 16,
-                  background: "#FFFBF0",
-                  border: "1.5px solid #F5E6C4",
-                  borderRadius: 20,
-                  padding: "14px 16px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 11,
+                  display: "block",
+                  margin: "0 -6.3% 18px",
+                  borderRadius: 14,
+                  overflow: "hidden",
                   textDecoration: "none",
                   cursor: "pointer"
                 }}
               >
-                <span style={{ fontSize: 26, lineHeight: 1.15, flexShrink: 0, width: 28, textAlign: "center" }}>🏆</span>
-                <div style={{ minWidth: 0, flex: 1, textAlign: "center" }}>
-                  <p style={{ fontSize: 13.5, fontWeight: 800, color: "#9A5B13", margin: "0 0 3px", lineHeight: 1.4, wordBreak: "keep-all" }}>
-                    <SpacedText>요즘IT × Notion 로컬앱 자랑대회 본선</SpacedText>
-                  </p>
-                  <p style={{ fontSize: 12.5, fontWeight: 600, color: "#7D6440", margin: 0, lineHeight: 1.5, wordBreak: "keep-all" }}>
-                    <SpacedText>54개 출품작 중 TOP 4 선정 · 후기 보러가기</SpacedText>
-                  </p>
-                </div>
-                <span style={{ width: 28, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#B8843B"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M9 18l6-6-6-6" />
-                  </svg>
-                </span>
+                <img
+                  src="/banner.webp"
+                  alt="요즘IT × Notion 로컬앱 자랑대회 본선 - 54개 출품작 중 TOP 4 선정"
+                  style={{
+                    width: "100%",
+                    height: "auto",
+                    display: "block"
+                  }}
+                />
               </a>
               <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.6, margin: "0 0 20px" }}>
                 다음정보시스템즈 임직원의 점심 식대 정산을 10초 만에 끝낼 수 있도록 만든 사내 복지 앱이에요. 매일 쌓이는 영수증이 자연스럽게 우리만의 맛집 지도가 됩니다.
@@ -255,14 +237,22 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
                   margin: "0 0 18px",
                   display: "flex",
                   alignItems: "center",
-                  gap: 7,
+                  gap: 4,
                   flexWrap: "wrap"
                 }}
               >
                 <img
                   src="/ci.png"
                   alt="다음정보시스템즈"
-                  style={{ height: 28, width: "auto", objectFit: "contain", display: "block" }}
+                  style={{
+                    height: 36,
+                    width: "auto",
+                    objectFit: "contain",
+                    display: "block",
+                    marginLeft: -10,
+                    marginRight: -7,
+                    transform: "translateY(1px)"
+                  }}
                 />
                 <span>가 만들었어요!</span>
               </h2>
