@@ -160,7 +160,7 @@ export default function MenuIntroView({ onClose, recAreas = [], recRestaurants =
           {/* 섹션 3: 잘먹(ZAL) 서비스 소개 */}
           <section>
             <div style={{ background: "#fff", borderRadius: 32, padding: "30px 28px", boxShadow: "0 10px 40px rgba(0,0,0,0.03)" }}>
-              <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", margin: "0 0 10px" }}>잘먹(ZAL)은 어떤 앱인가요?</h2>
+              <h2 style={{ fontSize: 17, fontWeight: 900, color: "#111", margin: "0 0 10px" }}>&quot;ZAL:잘먹&quot;은 어떤 앱인가요?</h2>
               <p style={{ fontSize: 14, color: "#666", fontWeight: 600, lineHeight: 1.6, margin: "0 0 22px" }}>
                 다음정보시스템즈 임직원의 점심 식대 정산을 10초 만에 끝낼 수 있도록 만든 사내 복지 앱이에요. 매일 쌓이는 영수증이 자연스럽게 우리만의 맛집 지도가 됩니다.
               </p>
