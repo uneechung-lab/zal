@@ -5,6 +5,7 @@ import {
   getRankedRestaurants,
   getAllRankedRestaurants,
   getRecentUserStoreKeys,
+  getRestaurantId,
   pickSmartRestaurant,
   getFoodEmoji
 } from "../recommendations";
@@ -178,6 +179,7 @@ export default function MenuRecommendation({
   const pendingScrollIndexRef = useRef(null);
   const toastTimerRef = useRef(null);
   const copyTimerRef = useRef(null);
+  const seenRecIdsRef = useRef(new Set());
 
   useEffect(() => {
     const el = chipRefs.current[categoryFilter];
@@ -266,21 +268,36 @@ export default function MenuRecommendation({
   }, [recRestaurants, areaInfoMap, selectedArea, categoryFilter]);
 
   useEffect(() => {
-    if (rankedList.length > 0) {
-      setCurrentRec(pickSmartRestaurant(rankedList, { recentKeys }));
+    if (allRankedList.length > 0) {
+      const initialPool = rankedList.length > 0 ? rankedList : allRankedList;
+      const picked = pickSmartRestaurant(initialPool, { recentKeys });
+      const pickedId = getRestaurantId(picked);
+      seenRecIdsRef.current = pickedId ? new Set([pickedId]) : new Set();
+      setCurrentRec(picked);
     } else {
+      seenRecIdsRef.current = new Set();
       setCurrentRec(null);
     }
-  }, [rankedList, recentKeys]);
+  }, [allRankedList, rankedList, recentKeys]);
 
   const handleReroll = () => {
-    if (rankedList.length === 0) return;
-    setCurrentRec(
-      pickSmartRestaurant(rankedList, {
-        excludeKey: currentRec?.store_key,
-        recentKeys
-      })
-    );
+    if (allRankedList.length === 0) return;
+    const currentId = getRestaurantId(currentRec);
+    const next = pickSmartRestaurant(allRankedList, {
+      excludeKey: currentId,
+      excludeKeys: seenRecIdsRef.current,
+      recentKeys,
+      uniform: true
+    });
+    const nextId = getRestaurantId(next);
+    if (nextId) {
+      if (seenRecIdsRef.current.has(nextId)) {
+        seenRecIdsRef.current = new Set([nextId]);
+      } else {
+        seenRecIdsRef.current.add(nextId);
+      }
+    }
+    setCurrentRec(next);
   };
 
   const visibleList = useMemo(
@@ -476,8 +493,21 @@ export default function MenuRecommendation({
     }));
   };
 
+  const isInitialLoading = recLoading && recRestaurants.length === 0;
+
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", background: BG, height: "100%", overflow: "hidden", position: "relative" }}>
+      <style>{`
+        @keyframes zalMenuSkeletonShimmer {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        .zal-menu-skeleton {
+          background: linear-gradient(90deg, #F3F0E6 25%, #EAE5D6 50%, #F3F0E6 75%);
+          background-size: 200% 100%;
+          animation: zalMenuSkeletonShimmer 1.35s ease-in-out infinite;
+        }
+      `}</style>
       {/* Top Bar (정산 내역과 동일) */}
       <div style={{ padding: "24px 28px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: isPublicShare ? 10 : 16 }}>
@@ -545,24 +575,32 @@ export default function MenuRecommendation({
       {/* Sub Header: Left Area Selector & Right Mode Toggle (정산 내역 월 선택 + 뷰 토글과 동일 구조) */}
       <div style={{ padding: "0 28px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
         {mode === "restaurants" ? (
-          <button
-            type="button"
-            onClick={() => recAreas.length > 0 && setIsAreaPickerOpen(true)}
-            style={{
-              background: "none",
-              border: "none",
-              padding: 0,
-              cursor: recAreas.length > 0 ? "pointer" : "default",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6
-            }}
-          >
-            <span style={{ fontSize: 18, fontWeight: 900, color: "#111", letterSpacing: "-0.4px" }}>
-              <SpacedText>{selectedArea}</SpacedText>
-            </span>
-            {recAreas.length > 0 && <ChevronDownIcon color="#666" size={16} />}
-          </button>
+          isInitialLoading ? (
+            <div
+              aria-hidden="true"
+              className="zal-menu-skeleton"
+              style={{ width: 88, height: 24, borderRadius: 8 }}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => recAreas.length > 0 && setIsAreaPickerOpen(true)}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                cursor: recAreas.length > 0 ? "pointer" : "default",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6
+              }}
+            >
+              <span style={{ fontSize: 18, fontWeight: 900, color: "#111", letterSpacing: "-0.4px" }}>
+                <SpacedText>{selectedArea}</SpacedText>
+              </span>
+              {recAreas.length > 0 && <ChevronDownIcon color="#666" size={16} />}
+            </button>
+          )
         ) : (
           <span style={{ fontSize: 18, fontWeight: 900, color: "#111", letterSpacing: "-0.4px" }}>
             메뉴 룰렛
@@ -713,11 +751,63 @@ export default function MenuRecommendation({
 
           {/* Scrollable Content (정산 내역 카드 리스트와 동일 여백/라운드/섀도우) */}
           <div ref={scrollContainerRef} style={{ flex: 1, overflowY: "auto", overflowAnchor: "none", padding: "12px 28px 100px" }}>
-            {recLoading && recRestaurants.length === 0 ? (
-              <div style={{ background: "#fff", borderRadius: 28, padding: "48px 24px", textAlign: "center", boxShadow: "0 10px 30px rgba(0,0,0,0.03)" }}>
-                <p style={{ margin: 0, fontSize: 14, color: "#999", fontWeight: 700 }}>
-                  맛집 데이터를 불러오는 중...
-                </p>
+            {isInitialLoading ? (
+              <div role="status" aria-label="맛집 데이터를 불러오는 중" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                {/* 오늘의 추천 카드 스켈레톤 */}
+                <div style={{ background: "#fff", borderRadius: 28, padding: "24px", boxShadow: "0 10px 30px rgba(0,0,0,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                    <div className="zal-menu-skeleton" style={{ width: 96, height: 14, borderRadius: 7 }} />
+                    <div className="zal-menu-skeleton" style={{ width: 78, height: 22, borderRadius: 20 }} />
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "8px 4px 24px" }}>
+                    <div className="zal-menu-skeleton" style={{ width: 68, height: 68, borderRadius: "50%", marginBottom: 16 }} />
+                    <div className="zal-menu-skeleton" style={{ width: 118, height: 16, borderRadius: 8, marginBottom: 10 }} />
+                    <div className="zal-menu-skeleton" style={{ width: 184, height: 26, borderRadius: 10 }} />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 10 }}>
+                    <div className="zal-menu-skeleton" style={{ flex: 1, height: 47, borderRadius: 16 }} />
+                    <div className="zal-menu-skeleton" style={{ flex: 1.4, height: 47, borderRadius: 16 }} />
+                  </div>
+                </div>
+
+                {/* 인기 TOP 섹션 헤더 스켈레톤 */}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 4px 0" }}>
+                  <div className="zal-menu-skeleton" style={{ width: 118, height: 16, borderRadius: 8 }} />
+                  <div className="zal-menu-skeleton" style={{ width: 78, height: 13, borderRadius: 7 }} />
+                </div>
+
+                {/* 식당 리스트 카드 스켈레톤 */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  {[152, 178, 138, 166, 144].map((nameWidth, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        background: "#fff",
+                        borderRadius: 24,
+                        padding: "20px 24px",
+                        boxShadow: "0 10px 30px rgba(0,0,0,0.03)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 14
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: 1 }}>
+                        <div className="zal-menu-skeleton" style={{ width: 24, height: 18, borderRadius: 6, flexShrink: 0 }} />
+                        <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 7 }}>
+                          <div className="zal-menu-skeleton" style={{ width: 116, height: 12, borderRadius: 6 }} />
+                          <div className="zal-menu-skeleton" style={{ width: nameWidth, maxWidth: "100%", height: 18, borderRadius: 8 }} />
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0 }}>
+                        <div className="zal-menu-skeleton" style={{ width: 34, height: 16, borderRadius: 6 }} />
+                        <div className="zal-menu-skeleton" style={{ width: 24, height: 11, borderRadius: 5 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : recRestaurants.length === 0 ? (
               <div style={{ background: "#fff", borderRadius: 28, padding: "40px 24px", textAlign: "center", boxShadow: "0 10px 30px rgba(0,0,0,0.03)" }}>
@@ -775,7 +865,9 @@ export default function MenuRecommendation({
                       <SpacedText>
                         {currentRec.unique_visitors >= 2
                           ? `직원 ${currentRec.unique_visitors}명 · ${currentRec.visit_count}회`
-                          : `단골 ${currentRec.visit_count}회`}
+                          : currentRec.visit_count >= 2
+                            ? `단골 ${currentRec.visit_count}회`
+                            : `방문 ${currentRec.visit_count}회`}
                       </SpacedText>
                     </span>
                   </div>

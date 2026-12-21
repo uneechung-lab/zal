@@ -3,6 +3,20 @@
 
 export const SELECTED_AREA_STORAGE_KEY = "zal_menu_selected_area";
 export const MENU_UPGRADE_POPUP_STORAGE_KEY = "zal_popup_menu_v2_1218_dismissed";
+export const YEOUIDO_ONLY_CUTOFF_DATE = "2026-06-15";
+
+/**
+ * 2026-06-15 이전 영수증 날짜 여부 판별 (해당 기간 영수증은 전부 여의도 근무자)
+ */
+export function isBeforeYeouidoCutoff(dateStr) {
+  if (!dateStr) return false;
+  let s = String(dateStr).trim().replace(/\./g, "-").replace(/\//g, "-");
+  if (/^\d{2}-\d{2}-\d{2}/.test(s)) s = `20${s}`;
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return false;
+  const normalized = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  return normalized < YEOUIDO_ONLY_CUTOFF_DATE;
+}
 
 /**
  * 「오늘 뭐 먹지?」 업그레이드 공지 팝업 노출 기간(2026.12.18 ~ 2026.12.31) 여부 판별
@@ -498,33 +512,64 @@ export function getRecentUserStoreKeys(userSubs, days = 7) {
 }
 
 /**
- * 가중치 기반 랜덤 식당 1곳 추천 (직전 추천 및 최근 7일 방문 식당 우선 회피)
+ * 식당 고유 식별 키 생성 (권역 + 정규화 상호명)
  */
-export function pickSmartRestaurant(rankedList, { excludeKey = null, recentKeys = new Set() } = {}) {
+export function getRestaurantId(r) {
+  if (!r) return null;
+  return `${r.store_area || ""}::${r.store_key || ""}`;
+}
+
+/**
+ * 랜덤 식당 1곳 추천 (직전 추천, 이미 추천된 식당, 최근 7일 방문 식당 우선 회피)
+ * - uniform: true 시 후보군 전체에서 균등 랜덤 선택 (전체 식당 순환 추천용)
+ * - uniform: false 시 후보군 전체에서 점수 가중치 기반 랜덤 선택
+ */
+export function pickSmartRestaurant(
+  rankedList,
+  { excludeKey = null, excludeKeys = new Set(), recentKeys = new Set(), uniform = false } = {}
+) {
   if (!rankedList || rankedList.length === 0) return null;
   if (rankedList.length === 1) return rankedList[0];
 
-  // 1순위: 직전 추천 제외 + 내가 최근 7일 내 방문한 곳 제외
-  let candidates = rankedList.filter(r => r.store_key !== excludeKey && !recentKeys.has(r.store_key));
-  // 2순위: 직전 추천만 제외
+  const isExcludedSingle = (r) => {
+    if (!excludeKey) return false;
+    return r.store_key === excludeKey || getRestaurantId(r) === excludeKey;
+  };
+  const isExcludedSet = (r) => {
+    if (!excludeKeys || excludeKeys.size === 0) return false;
+    return excludeKeys.has(getRestaurantId(r)) || excludeKeys.has(r.store_key);
+  };
+
+  // 1순위: 직전 추천 제외 + 이미 추천한 식당 제외 + 내가 최근 7일 내 방문한 곳 제외
+  let candidates = rankedList.filter(
+    (r) => !isExcludedSingle(r) && !isExcludedSet(r) && !recentKeys.has(r.store_key)
+  );
+  // 2순위: 직전 추천 제외 + 이미 추천한 식당 제외
   if (candidates.length === 0) {
-    candidates = rankedList.filter(r => r.store_key !== excludeKey);
+    candidates = rankedList.filter((r) => !isExcludedSingle(r) && !isExcludedSet(r));
+  }
+  // 3순위: 한 바퀴 모두 추천한 경우 직전 추천만 제외하고 전체에서 다시 선택
+  if (candidates.length === 0) {
+    candidates = rankedList.filter((r) => !isExcludedSingle(r));
   }
   if (candidates.length === 0) {
     candidates = rankedList;
   }
 
-  // 상위권에 자연스럽게 가중치 부여 (상위 25곳 내에서 score^0.75 가중 랜덤)
-  const topSlice = candidates.slice(0, 25);
-  const weights = topSlice.map(r => Math.pow(Math.max(1, r.score), 0.75));
+  if (uniform) {
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  // 전체 후보군에서 점수 기반 가중 랜덤 선택
+  const weights = candidates.map((r) => Math.pow(Math.max(1, r.score || 1), 0.75));
   const totalWeight = weights.reduce((a, b) => a + b, 0);
 
   let rand = Math.random() * totalWeight;
-  for (let i = 0; i < topSlice.length; i++) {
+  for (let i = 0; i < candidates.length; i++) {
     rand -= weights[i];
-    if (rand <= 0) return topSlice[i];
+    if (rand <= 0) return candidates[i];
   }
-  return topSlice[0];
+  return candidates[0];
 }
 
 /**

@@ -35,6 +35,7 @@ import {
   buildActiveAreas,
   normalizeAreaName,
   normalizeStoreKey,
+  isBeforeYeouidoCutoff,
   MENU_UPGRADE_POPUP_STORAGE_KEY,
   isMenuUpgradePopupActive
 } from "../recommendations";
@@ -1094,7 +1095,9 @@ export default function App() {
 
       const finalStatus = isEx ? "예외요청" : "승인완료";
       const normalizedStoreKey = normalizeStoreKey(data.storeName || data.store_name || "");
-      let resolvedArea = normalizeAreaName(data.area || data.store_area, data.address || data.store_address, data.storeName || data.store_name);
+      let resolvedArea = isBeforeYeouidoCutoff(data.date)
+        ? "여의도"
+        : normalizeAreaName(data.area || data.store_area, data.address || data.store_address, data.storeName || data.store_name);
       if (!resolvedArea && normalizedStoreKey && recRestaurants.length > 0) {
         const knownStore = recRestaurants.find(r => r.store_key === normalizedStoreKey && r.store_area);
         if (knownStore) resolvedArea = knownStore.store_area;
@@ -2702,7 +2705,7 @@ function AppException({ issues, ocr, setStep, excText, setExcText, submit, isSub
       userSubs={subs}
       recAreas={recAreas}
       recRestaurants={recRestaurants}
-      recLoading={recLoading}
+      recLoading={recLoading || !recLoaded}
       onRefreshRecommendations={fetchRecommendations}
     />, 
     policy: <AppPolicy 
